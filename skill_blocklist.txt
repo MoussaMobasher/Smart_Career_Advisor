@@ -1,0 +1,65 @@
+# Skills to REMOVE from the dataset (one per line). Lines starting with # are comments.
+#   plain text   -> exact skill name (lower case)
+#   re:PATTERN   -> a regular expression matched against the skill name
+# After editing this file run:  python run_pipeline.py
+
+# ---- Benefits / compensation (not skills) ----
+401k
+401k plan
+re:^\d+k( plan| match)?$
+re:\b(insurance|benefits?|salary|bonus|pto|vacation|holiday|pension|retirement)\b
+paid time off
+stock options
+tuition reimbursement
+relocation assistance
+
+# ---- Legal / eligibility ----
+re:\bcitizen(ship)?\b
+re:\bclearance\b
+re:\b(work|employment) (authorization|eligibility)\b
+re:\bvisa\b
+ts/sci
+polygraph
+background check
+drug test
+re:\bdriver'?s? licen[sc]e\b
+equal opportunity
+equal opportunity employer
+eeo
+
+# ---- Degrees / experience / schedule (not skills) ----
+re:\bdegree\b
+re:\byears? of\b
+experience
+work experience
+relevant experience
+professional experience
+full time
+part time
+remote
+hybrid
+onsite
+on site
+travel
+overtime
+weekends
+
+# ---- Added after reviewing the real LinkedIn data ----
+# diversity / inclusion / equal opportunity statements
+re:\bdiversity\b
+re:\binclusion\b
+re:\bequal (employment )?opportunity\b
+# leave, hours, relocation
+re:\bparental leave\b
+re:\bflexible (work )?hours\b
+re:^relocation\b
+# "ability to ..." sentences
+re:^ability to\b
+# experience / education phrases
+re:^(handson|hands on|hands-on|it|prior|previous|related|proven|industry|technical) experience$
+re:^(bachelors?|masters?)\b
+# too generic to be useful
+authorization
+policies and procedures
+academic and professional success
+it

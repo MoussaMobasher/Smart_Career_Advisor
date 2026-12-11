@@ -1,0 +1,198 @@
+"""Phase 7: backend services (validation + glue between DB, model, recommender)."""
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from config import (ALLOW_EDU_EMAILS, ALLOWED_EMAIL_DOMAINS, DB_PATH, REPORT_FILE,  # noqa: E402
+                    TOP_N)
+from src.data_processing import normalize_skill  # noqa: E402
+from src.database import Database  # noqa: E402
+from src.security import hash_password, verify_password  # noqa: E402
+from src.recommender import ModelNotReady, Recommender, load_bundle  # noqa: E402
+
+EMAIL_RE = re.compile(r"^[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9.-]+\.[a-z]{2,}$")
+EDU_RE = re.compile(r"(\.edu(\.[a-z]{2})?|\.ac\.[a-z]{2})$")
+
+
+def validate_name(name):
+    """Letters are required (numbers allowed, but not numbers only)."""
+    name = (name or "").strip()
+    letters = re.findall(r"[^\W\d_]", name)
+    if len(name) > 60 or len(letters) < 2:
+        raise ServiceError("name_invalid")
+    return name
+
+
+def validate_email(email):
+    """Valid format AND a well-known provider (or a university address)."""
+    email = (email or "").strip().lower()
+    if not EMAIL_RE.match(email) or ".." in email:
+        raise ServiceError("email_invalid")
+    local, domain = email.rsplit("@", 1)
+    if domain in ("gmail.com", "googlemail.com"):
+        # Real Gmail rules: 6-30 chars, letters/digits/dots, no dot at start/end
+        if not (6 <= len(local) <= 30) or not re.fullmatch(r"[a-z0-9.]+", local) \
+                or local.startswith(".") or local.endswith("."):
+            raise ServiceError("email_gmail_rule")
+    if domain in ALLOWED_EMAIL_DOMAINS or (ALLOW_EDU_EMAILS and EDU_RE.search(domain)):
+        return email
+    raise ServiceError("email_domain")
+
+
+class ServiceError(Exception):
+    """Error with a message that is safe to show to the user."""
+
+
+class CareerService:
+    def __init__(self, db_path=DB_PATH, bundle=None, require_model=False):
+        self.db = Database(db_path)
+        self._bundle = bundle
+        self._recommender = None
+        try:
+            self._ensure_model()
+            self.db.sync_jobs(self.bundle["profiles"], self.bundle["job_counts"])
+        except ModelNotReady:
+            if require_model:
+                raise
+
+    # ------------------------------------------------------------ model
+    def _ensure_model(self):
+        if self._bundle is None:
+            self._bundle = load_bundle()
+        if self._recommender is None:
+            self._recommender = Recommender(self._bundle)
+
+    @property
+    def bundle(self):
+        self._ensure_model()
+        return self._bundle
+
+    @property
+    def recommender(self):
+        self._ensure_model()
+        return self._recommender
+
+    @property
+    def model_ready(self):
+        try:
+            self._ensure_model()
+            return True
+        except ModelNotReady:
+            return False
+
+    # --------------------------------------------------------- students
+    def register_student(self, name, email, password, major="", language="ar",
+                         password_confirm=None):
+        """Create a NEW account. An email can only be registered once.
+        If password_confirm is given it must match the password."""
+        name = validate_name(name)
+        email = validate_email(email)
+        if password_confirm is not None and password != password_confirm:
+            raise ServiceError("password_mismatch")
+        if len(password or "") < 6 or len(password) > 128:
+            raise ServiceError("password_short")
+        if self.db.get_student_by_email(email):
+            raise ServiceError("email_exists")
+        sid = self.db.add_student(name, email, major, language, hash_password(password))
+        return self.db.get_student(sid)
+
+    def login(self, email, password):
+        """Sign in with email + password. The error is the same for a wrong
+        email and a wrong password (so emails cannot be probed)."""
+        email = (email or "").strip().lower()
+        stored = self.db.get_password_hash(email)
+        if stored is None and self.db.get_student_by_email(email):
+            raise ServiceError("account_no_password")      # old account from before passwords
+        if not stored or not verify_password(password or "", stored):
+            raise ServiceError("login_failed")
+        return self.db.get_student_by_email(email)
+
+    def get_student(self, student_id):
+        s = self.db.get_student(student_id)
+        if not s:
+            raise ServiceError("Student not found.")
+        return s
+
+    def delete_student(self, student_id):
+        return self.db.delete_student(student_id)
+
+    # ---------------------------------------------------------- saving
+    def save_skills(self, student_id, skills):
+        """skills: {name: level}. Names are normalised; invalid ones dropped."""
+        self.get_student(student_id)
+        clean = {}
+        for name, level in (skills or {}).items():
+            n = normalize_skill(name)
+            if n:
+                clean[n] = max(1, min(5, int(level)))
+        if not clean:
+            raise ServiceError("no_skills")
+        if self.model_ready:                       # only skills from the dataset are allowed
+            known = set(self.bundle["all_skills"])
+            if any(n not in known for n in clean):
+                raise ServiceError("unknown_skill")
+        self.db.set_student_skills(student_id, clean)
+        return clean
+
+    def save_interests(self, student_id, interests):
+        self.get_student(student_id)
+        interests = [i for i in (interests or []) if i]
+        if not interests:
+            raise ServiceError("no_interests")
+        self.db.set_student_interests(student_id, interests)
+        return interests
+
+    # ------------------------------------------------------ assessment
+    def run_assessment(self, student_id, top_n=TOP_N):
+        student = self.get_student(student_id)
+        skills = self.db.get_student_skills(student_id)
+        if not skills:
+            raise ServiceError("need_skills")
+        interests = self.db.get_student_interests(student_id)
+        try:
+            recs = self.recommender.recommend(skills, interests, student.get("major") or "", top_n)
+        except ModelNotReady as e:
+            raise ServiceError(str(e))
+        aid = self.db.save_assessment(student_id, recs, self.bundle.get("data_source", "unknown"))
+        return {"assessment_id": aid, "recommendations": recs}
+
+    def latest_results(self, student_id):
+        aid = self.db.latest_assessment_id(student_id)
+        if aid is None:
+            return None
+        return {"assessment_id": aid, "recommendations": self.db.get_recommendations(aid)}
+
+    # --------------------------------------------------------- overview
+    def overview(self):
+        """Live numbers for the Home page. Nothing here is hard-coded:
+        - jobs / students / assessments : SQLite database
+        - skills, best model, metrics   : the trained model file
+        - postings                      : the data-cleaning report"""
+        b = self.bundle
+        metrics = b["metrics"]
+        best = next(m for m in metrics if m["model"] == b["best_model"])
+        report = {}
+        if REPORT_FILE.exists():
+            report = json.loads(REPORT_FILE.read_text(encoding="utf-8"))
+        db_stats = self.db.stats()
+        return {
+            "jobs": db_stats["jobs"],
+            "students": db_stats["students"],
+            "assessments": db_stats["assessments"],
+            "skills": len(b["all_skills"]),
+            "postings": report.get("final_rows"),
+            "best_model": b["best_model"],
+            "best_accuracy": best["accuracy"],
+            "best_f1": best["f1_macro"],
+            "metrics": metrics,
+            "data_source": b.get("data_source"),
+            "trained_at": b.get("trained_at"),
+        }
+
+    # ----------------------------------------------------------- admin
+    def admin_stats(self):
+        s = self.db.stats()
+        s["model_ready"] = self.model_ready
+        return s
