@@ -1,5 +1,6 @@
 """Phase 4: train, compare and save Machine Learning models."""
 import json
+import hashlib
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -9,7 +10,7 @@ import pandas as pd
 from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, classification_report, f1_score, precision_score, recall_score
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.naive_bayes import BernoulliNB
 from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeClassifier
@@ -51,34 +52,48 @@ def run():
     if not PROCESSED_FILE.exists():
         raise FileNotFoundError("Run data processing first: python run_pipeline.py")
     df = pd.read_csv(PROCESSED_FILE)
-    X, y = df["skills"], df["job_title"]
-    X_tr, X_te, y_tr, y_te = train_test_split(
-        X, y, test_size=0.2, stratify=y, random_state=RANDOM_STATE)
-    print(f"Train: {len(X_tr)} | Test: {len(X_te)} | Jobs: {y.nunique()}")
+    X, y = df["skills"].reset_index(drop=True), df["job_title"].reset_index(drop=True)
+    groups = X.map(lambda value: hashlib.sha256(
+        "|".join(sorted(split_skills(value))).encode("utf-8")).hexdigest())
+    per_class_groups = pd.DataFrame({"job": y, "group": groups}).groupby("job")["group"].nunique()
+    n_splits = min(5, int(per_class_groups.min()))
+    if n_splits < 2:
+        raise ValueError("Grouped evaluation needs at least two distinct skill sets per job title.")
+    cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=RANDOM_STATE)
+    print(f"Grouped evaluation: {n_splits} folds | {len(X)} postings | {y.nunique()} jobs")
 
-    results, fitted = [], {}
+    results, oof_predictions = [], {}
     for name, clf in candidate_models().items():
-        pipe = Pipeline([("vec", make_vectorizer()), ("clf", clf)])
-        pipe.fit(X_tr, y_tr)
-        pred = pipe.predict(X_te)
-        row = {
-            "model": name,
-            "accuracy": accuracy_score(y_te, pred),
-            "precision_macro": precision_score(y_te, pred, average="macro", zero_division=0),
-            "recall_macro": recall_score(y_te, pred, average="macro", zero_division=0),
-            "f1_macro": f1_score(y_te, pred, average="macro", zero_division=0),
-        }
+        fold_rows, actual, predicted = [], [], []
+        for train_idx, test_idx in cv.split(X, y, groups):
+            pipe = Pipeline([("vec", make_vectorizer()), ("clf", clf.__class__(**clf.get_params()))])
+            pipe.fit(X.iloc[train_idx], y.iloc[train_idx])
+            pred = pipe.predict(X.iloc[test_idx])
+            actual.extend(y.iloc[test_idx].tolist())
+            predicted.extend(pred.tolist())
+            fold_rows.append({
+                "accuracy": accuracy_score(y.iloc[test_idx], pred),
+                "precision_macro": precision_score(y.iloc[test_idx], pred, average="macro", zero_division=0),
+                "recall_macro": recall_score(y.iloc[test_idx], pred, average="macro", zero_division=0),
+                "f1_macro": f1_score(y.iloc[test_idx], pred, average="macro", zero_division=0),
+            })
+        row = {"model": name}
+        for metric in ("accuracy", "precision_macro", "recall_macro", "f1_macro"):
+            vals = [r[metric] for r in fold_rows]
+            row[metric] = float(pd.Series(vals).mean())
+            row[metric + "_std"] = float(pd.Series(vals).std(ddof=1))
         results.append(row)
-        fitted[name] = pipe
-        print(f"  {name:<20} acc={row['accuracy']:.3f}  f1_macro={row['f1_macro']:.3f}")
+        oof_predictions[name] = (actual, predicted)
+        print(f"  {name:<20} acc={row['accuracy']:.3f} ± {row['accuracy_std']:.3f}  "
+              f"f1_macro={row['f1_macro']:.3f} ± {row['f1_macro_std']:.3f}")
 
     table = pd.DataFrame(results).sort_values("f1_macro", ascending=False).reset_index(drop=True)
     table.to_csv(OUTPUTS_DIR / "model_comparison.csv", index=False)
     best_name = table.loc[0, "model"]
-    best = fitted[best_name]
     print(f"\nBest model: {best_name}")
 
-    report = classification_report(y_te, best.predict(X_te), zero_division=0)
+    best_actual, best_predicted = oof_predictions[best_name]
+    report = classification_report(best_actual, best_predicted, zero_division=0)
     (OUTPUTS_DIR / "classification_report.txt").write_text(report, encoding="utf-8")
 
     # Refit the winner on ALL data for the final saved model
@@ -94,6 +109,8 @@ def run():
         "pipeline": final,
         "best_model": best_name,
         "metrics": table.to_dict("records"),
+        "eval_metrics": table.to_dict("records"),
+        "evaluation_method": f"{n_splits}-fold StratifiedGroupKFold by skill-set fingerprint (mean and std)",
         "profiles": profiles,
         "job_counts": job_counts,
         "all_skills": sorted(final.named_steps["vec"].vocabulary_.keys()),
@@ -105,6 +122,7 @@ def run():
     joblib.dump(bundle, MODEL_FILE)
     print(f"Model saved: {MODEL_FILE}")
 
+    # Refit model is distinct from the grouped estimates above.
     # Quick test on brand-new skill sets
     print("\nSanity test on new inputs:")
     for sample in ["python|sql|pandas|statistics", "html|css|javascript|react"]:

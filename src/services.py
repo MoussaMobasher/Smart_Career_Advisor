@@ -12,8 +12,8 @@ from src.database import Database  # noqa: E402
 from src.security import hash_password, verify_password  # noqa: E402
 from src.recommender import ModelNotReady, Recommender, load_bundle  # noqa: E402
 
-EMAIL_RE = re.compile(r"^[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9.-]+\.[a-z]{2,}$")
-EDU_RE = re.compile(r"(\.edu(\.[a-z]{2})?|\.ac\.[a-z]{2})$")
+EMAIL_RE = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
+EDU_RE = re.compile(r"(?:\.edu(?:\.[a-z]{2,})?|\.ac\.[a-z]{2,})$")
 
 
 def validate_name(name):
@@ -28,14 +28,11 @@ def validate_name(name):
 def validate_email(email):
     """Valid format AND a well-known provider (or a university address)."""
     email = (email or "").strip().lower()
-    if not EMAIL_RE.match(email) or ".." in email:
+    if not EMAIL_RE.fullmatch(email) or ".." in email or email.count("@") != 1:
         raise ServiceError("email_invalid")
     local, domain = email.rsplit("@", 1)
-    if domain in ("gmail.com", "googlemail.com"):
-        # Real Gmail rules: 6-30 chars, letters/digits/dots, no dot at start/end
-        if not (6 <= len(local) <= 30) or not re.fullmatch(r"[a-z0-9.]+", local) \
-                or local.startswith(".") or local.endswith("."):
-            raise ServiceError("email_gmail_rule")
+    if local.startswith(".") or local.endswith("."):
+        raise ServiceError("email_invalid")
     if domain in ALLOWED_EMAIL_DOMAINS or (ALLOW_EDU_EMAILS and EDU_RE.search(domain)):
         return email
     raise ServiceError("email_domain")
@@ -150,6 +147,8 @@ class CareerService:
         skills = self.db.get_student_skills(student_id)
         if not skills:
             raise ServiceError("need_skills")
+        for learned in self.db.get_learning_progress(student_id):
+            skills.setdefault(learned, 3)
         interests = self.db.get_student_interests(student_id)
         try:
             recs = self.recommender.recommend(skills, interests, student.get("major") or "", top_n)
@@ -171,8 +170,11 @@ class CareerService:
         - skills, best model, metrics   : the trained model file
         - postings                      : the data-cleaning report"""
         b = self.bundle
-        metrics = b["metrics"]
-        best = next(m for m in metrics if m["model"] == b["best_model"])
+        eval_metrics = b.get("eval_metrics")
+        metrics = eval_metrics or b["metrics"]
+        best = next((m for m in metrics if m["model"] == b["best_model"]), None)
+        if best is None:
+            best = {"accuracy": 0.0, "f1_macro": 0.0}
         report = {}
         if REPORT_FILE.exists():
             report = json.loads(REPORT_FILE.read_text(encoding="utf-8"))
@@ -186,6 +188,10 @@ class CareerService:
             "best_model": b["best_model"],
             "best_accuracy": best["accuracy"],
             "best_f1": best["f1_macro"],
+            "best_accuracy_std": best.get("accuracy_std") if eval_metrics else None,
+            "best_f1_std": best.get("f1_macro_std") if eval_metrics else None,
+            "evaluation_method": b.get("evaluation_method", ""),
+            "evaluation_available": bool(eval_metrics),
             "metrics": metrics,
             "data_source": b.get("data_source"),
             "trained_at": b.get("trained_at"),

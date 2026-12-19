@@ -7,6 +7,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config import OUTPUTS_DIR, PROCESSED_FILE  # noqa: E402
+from src.translations import t  # noqa: E402
 
 
 def load_clean():
@@ -37,26 +38,26 @@ def skill_job_matrix(df, top_skills=20, top_jobs=12):
     return pd.DataFrame(rows, index=top_s).T
 
 
-def job_distribution_fig(df):
+def job_distribution_fig(df, lang="en"):
     import plotly.express as px
     d = job_counts(df).head(20)
-    fig = px.bar(d, x="postings", y="job_title", orientation="h", title="Job distribution")
+    fig = px.bar(d, x="postings", y="job_title", orientation="h", title=t(lang, "chart_job_distribution"))
     return fig.update_yaxes(autorange="reversed", dtick=1).update_layout(height=max(320, 28 * len(d) + 120))
 
 
-def top_skills_fig(df, n=20):
+def top_skills_fig(df, n=20, lang="en"):
     import plotly.express as px
     d = skill_counts(df).head(n)
-    fig = px.bar(d, x="count", y="skill", orientation="h", title="Most demanded skills")
+    fig = px.bar(d, x="count", y="skill", orientation="h", title=t(lang, "chart_top_skills"))
     return fig.update_yaxes(autorange="reversed", dtick=1).update_layout(height=max(320, 28 * len(d) + 120))
 
 
-def heatmap_fig(df):
+def heatmap_fig(df, lang="en"):
     import plotly.express as px
     m = skill_job_matrix(df)
     return px.imshow(m, aspect="auto", color_continuous_scale="Blues",
-                     title="Skill demand by job (share of postings)",
-                     labels=dict(color="share"))
+                     title=t(lang, "chart_skill_demand"),
+                     labels=dict(color=t(lang, "posting_share")))
 
 
 def run():

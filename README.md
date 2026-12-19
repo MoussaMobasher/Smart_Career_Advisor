@@ -33,26 +33,29 @@
 ```
 app.py               واجهة Streamlit
 run_pipeline.py      تنظيف + تحليل + تدريب بأمر واحد
-config.py            كل الإعدادات (ومنها كلمة مرور المسؤول)
+config.py            الإعدادات وحدود تنظيف البيانات وأوزان التوصية
 src/data_processing  تنظيف وتوحيد البيانات
 src/analysis         التحليل والرسوم (outputs/)
 src/train_model      تدريب 4 نماذج ومقارنتها وحفظ الأفضل
 src/recommender      التوصية + درجة التوافق + المهارات الناقصة
-src/database         SQLite (7 جداول + عمليات CRUD)
+src/database         SQLite (مع ترحيلات متوافقة مع قواعد البيانات الحالية)
 src/services         الـ Backend: التحقق والربط
 src/translations     عربي / English
 tests/               الاختبارات
 ```
 
-## درجة التوافق
+## النتيجة التي يحصل عليها الطالب
 
-`60% توافق المهارات (موزون بأهمية المهارة ومستواك) + 30% توافق النموذج + 10% توافق الاهتمامات`
-(لو مفيش اهتمامات، الوزنين الأولين بيتعادل توزيعهم).
+يعرض التطبيق أفضل 3 مسارات مهنية، درجة توافق، احتمال النموذج الخام، المهارات المطابقة والناقصة، وخطة تعلم بثلاث مراحل. الدرجة = 60% تغطية المهارات الموزونة + 30% ترتيب احتمال النموذج النسبي + 10% ملاءمة الاهتمامات. مثال رمزي: `score = 0.60 × coverage + 0.30 × model_rank + 0.10 × interest_fit`، حيث القيم الثلاث مقيّمة من 0 إلى 1؛ احتمال النموذج الخام يُعرض منفصلًا ولا يُقدّم على أنه درجة التوافق. عند غياب الاهتمامات، يعاد توزيع الوزن على المكونين الآخرين.
 
 ## كلمة مرور لوحة المسؤول
 
-الافتراضي `admin123` في `config.py`. غيّرها.
-"# Smart_Career_Advisor" 
-"# Smart_Career_Advisor" 
-"# Smart_Career_Advisor" 
-"# Smart_Career_Advisor" 
+لا توجد كلمة مرور افتراضية. أنشئ hash باستخدام `src.security.hash_password`، ثم ضعه في متغير البيئة `ADMIN_PASSWORD_HASH` أو في `.streamlit/secrets.toml` تحت المفتاح `admin_password_hash`. مثال لتوليد hash تفاعليًا:
+
+```powershell
+python -c "from getpass import getpass; from src.security import hash_password; print(hash_password(getpass()))"
+```
+
+المقاييس المعروضة متوسط وانحراف معياري لتقييم StratifiedGroupKFold على مجموعات بصمات مهارات منفصلة؛ النموذج المحفوظ يعاد تدريبه على كامل البيانات بعد القياس. جهّز dataset الحقيقي قبل استخدام نتائج التوصية، لأن بيانات الديمو اصطناعية.
+
+تصدير PDF يتطلب خطًا عربيًا بصيغة TTF متاحًا في النظام أو داخل `assets/fonts/` باسم `IBMPlexSansArabic-Regular.ttf` أو `NotoNaskhArabic-Regular.ttf`.

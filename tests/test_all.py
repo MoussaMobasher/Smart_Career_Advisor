@@ -1,5 +1,6 @@
 """Run from the project root:  python -m unittest discover -s tests -t . -v"""
 import sys
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ from config import MODEL_FILE  # noqa: E402
 from src.data_processing import clean, normalize_skill, normalize_title, parse_skills  # noqa: E402
 from src.database import Database  # noqa: E402
 from src.services import CareerService, ServiceError, validate_email, validate_name  # noqa: E402
+from src.translations import TEXTS  # noqa: E402
 
 
 class TestCleaning(unittest.TestCase):
@@ -89,20 +91,36 @@ class TestValidation(unittest.TestCase):
 
     def test_emails_ok(self):
         for ok in ["mossapw0@gmail.com", "Ali.Hassan@Outlook.com", "x_y@hotmail.com",
-                   "student@cs.cu.edu.eg", "me@yahoo.com"]:
+                   "student@cs.cu.edu.eg", "me@yahoo.com", "ali+x@gmail.com",
+                   "ab@gmail.com", "a@outlook.sa", "student@university.edu.sa"]:
             self.assertEqual(validate_email(ok), ok.lower())
 
     def test_emails_bad(self):
-        for bad in ["abc", "a@b", "a@@gmail.com", "ali@gmail.com",      # gmail needs 6+ chars
-                    ".ali123@gmail.com", "ali..x@gmail.com", "ali@x.com"]:
+        for bad in ["abc", "a@b", "a@@gmail.com", ".ali123@gmail.com",
+                    "ali..x@gmail.com", "ali@x.com", "ali.@gmail.com"]:
             with self.assertRaises(ServiceError, msg=bad):
                 validate_email(bad)
         with self.assertRaises(ServiceError) as cm:
-            validate_email("nader@gmail.com")                      # only 5 characters
-        self.assertEqual(str(cm.exception), "email_gmail_rule")
-        with self.assertRaises(ServiceError) as cm:
             validate_email("someone@randomsite.com")
         self.assertEqual(str(cm.exception), "email_domain")
+
+
+class TestTranslations(unittest.TestCase):
+    def test_static_ui_translation_keys_exist_in_both_languages(self):
+        root = Path(__file__).resolve().parents[1]
+        app_source = (root / "app.py").read_text(encoding="utf-8")
+        analysis_source = (root / "src" / "analysis.py").read_text(encoding="utf-8")
+        keys = set(re.findall(r"\btr\([\"']([^\"']+)[\"']\)", app_source))
+        keys.update(re.findall(r"\bt\(lang,\s*[\"']([^\"']+)[\"']\)", app_source))
+        keys.update(re.findall(r"\bt\(lang,\s*[\"']([^\"']+)[\"']\)", analysis_source))
+        keys.update("p_" + key for key in ("home", "journey", "results", "roadmap", "admin",
+                                             "register", "skills", "interests", "paths", "plan", "dashboard"))
+        keys.update("skill_group_" + suffix for suffix in
+                    ("programming", "data", "cloud", "web", "security", "design",
+                     "testing", "soft_skills", "other"))
+        for language in ("ar", "en"):
+            missing = keys - set(TEXTS[language])
+            self.assertFalse(missing, f"{language} is missing: {sorted(missing)}")
 
 
 class TestDatabase(unittest.TestCase):
@@ -124,6 +142,10 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(self.db.get_student_skills(sid), {"python": 4, "sql": 2})
         self.db.set_student_interests(sid, ["data"])
         self.assertEqual(self.db.get_student_interests(sid), ["data"])
+        self.db.set_learning_progress(sid, "python", True)
+        self.assertEqual(self.db.get_learning_progress(sid), {"python"})
+        self.db.set_learning_progress(sid, "python", False)
+        self.assertEqual(self.db.get_learning_progress(sid), set())
         self.assertTrue(self.db.delete_student(sid))
         self.assertIsNone(self.db.get_student(sid))
         self.assertEqual(self.db.get_student_skills(sid), {})
@@ -206,6 +228,9 @@ class TestSystem(unittest.TestCase):
         for r in recs:
             self.assertTrue(0 <= r["score"] <= 100)
             self.assertTrue(0 <= r["coverage"] <= 100)
+            self.assertTrue(0 <= r["model_prob"] <= 100)
+            self.assertTrue(0 <= r["model_rank"] <= 100)
+            self.assertLess(r["model_prob"], 100)   # raw probabilities are not normalized for display
         saved = self.svc.latest_results(sid)
         self.assertEqual([r["job_title"] for r in saved["recommendations"]],
                          [r["job_title"] for r in recs])

@@ -65,6 +65,12 @@ CREATE TABLE IF NOT EXISTS recommendations (
     model_prob REAL,
     details TEXT
 );
+CREATE TABLE IF NOT EXISTS learning_progress (
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    skill TEXT NOT NULL,
+    done_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (student_id, skill)
+);
 """
 
 STUDENT_FIELDS = {"name", "email", "major", "language"}
@@ -239,6 +245,20 @@ class Database:
             r = c.execute("SELECT id FROM assessments WHERE student_id=? ORDER BY id DESC LIMIT 1",
                           (student_id,)).fetchone()
             return r["id"] if r else None
+
+    def get_learning_progress(self, student_id):
+        with self.conn() as c:
+            return {r["skill"] for r in c.execute(
+                "SELECT skill FROM learning_progress WHERE student_id=?", (student_id,))}
+
+    def set_learning_progress(self, student_id, skill, done=True):
+        with self.conn() as c:
+            if done:
+                c.execute("INSERT OR IGNORE INTO learning_progress(student_id,skill) VALUES(?,?)",
+                          (student_id, skill))
+            else:
+                c.execute("DELETE FROM learning_progress WHERE student_id=? AND skill=?",
+                          (student_id, skill))
 
     def stats(self):
         with self.conn() as c:

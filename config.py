@@ -43,11 +43,9 @@ ALLOWED_EMAIL_DOMAINS = {
     "gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "outlook.com",
     "hotmail.com", "live.com", "msn.com", "icloud.com", "me.com",
     "protonmail.com", "proton.me", "aol.com", "zoho.com", "gmx.com",
+    "outlook.sa", "hotmail.sa", "yahoo.co.uk", "yahoo.sa",
 }
 ALLOW_EDU_EMAILS = True     # also accept university emails (.edu, .edu.eg, .ac.uk ...)
-
-# Change this before showing the admin dashboard to anyone else
-ADMIN_PASSWORD = "admin123"
 
 for _d in (DATA_RAW, DATA_PROCESSED, MODELS_DIR, OUTPUTS_DIR, DB_DIR):
     _d.mkdir(parents=True, exist_ok=True)
