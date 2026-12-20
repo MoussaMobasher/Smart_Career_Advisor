@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config import DB_PATH  # noqa: E402
+from src.migrations import migrate as run_migrations  # noqa: E402
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS students (
@@ -86,6 +87,7 @@ class Database:
             cols = [r["name"] for r in c.execute("PRAGMA table_info(students)")]
             if "password_hash" not in cols:          # upgrade an older database file
                 c.execute("ALTER TABLE students ADD COLUMN password_hash TEXT")
+        run_migrations(self.path)                    # Phase P2: new tables, idempotent
 
     @contextmanager
     def conn(self):

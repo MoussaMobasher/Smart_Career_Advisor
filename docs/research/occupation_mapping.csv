@@ -1,0 +1,31 @@
+our_title,onet_soc_code,onet_title,confidence,note,source,retrieved
+.Net Developer,15-1252.00,Software Developers,high,,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Automation Engineer,15-1299.08,Computer Systems Engineers/Architects,low,Ambiguous: test automation (15-1253.00) or industrial (17-2112.00) possible; IT context assumed,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Backend Developer,15-1252.00,Software Developers,high,,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Business Systems Analyst,15-1211.00,Computer Systems Analysts,high,,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Cybersecurity Analyst,15-1212.00,Information Security Analysts,high,,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Data Analyst,15-2051.01,Business Intelligence Analysts,medium,Business Intelligence Analysts; alternative 13-1111.00 Management Analysts,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Data Architect,15-1243.00,Database Architects,high,,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Data Engineer,15-1243.01,Data Warehousing Specialists,medium,Data Warehousing Specialists; alternatives 15-1243.00 / 15-1242.00,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Data Scientist,15-2051.00,Data Scientists,high,exact O*NET title match,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Ddi Network Engineer,15-1241.00,Computer Network Architects,medium,DDI = DNS/DHCP/IPAM network engineering,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Developer,15-1252.00,Software Developers,medium,generic title in dataset,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Devops Engineer,15-1299.08,Computer Systems Engineers/Architects,medium,no distinct O*NET-SOC; alternative 15-1244.00,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Embedded Software Engineer,15-1252.00,Software Developers,medium,alternative 17-2061.00 Computer Hardware Engineers,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Frontend Developer,15-1254.00,Web Developers,high,Web Developers,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Full Stack Developer,15-1252.00,Software Developers,medium,alternative 15-1254.00,O*NET 31.1 Database occupation_data.csv,2026-12-20
+It Project Manager,15-1299.09,Information Technology Project Managers,high,exact O*NET title match,O*NET 31.1 Database occupation_data.csv,2026-12-20
+It Specialist,15-1244.00,Network and Computer Systems Administrators,medium,generic; alternative 15-1231.00 Computer Network Support Specialists,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Java Developer,15-1252.00,Software Developers,high,,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Machine Learning Engineer,15-1252.00,Software Developers,medium,alternative 15-2051.00 Data Scientists,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Network Automation Engineer,15-1241.00,Computer Network Architects,medium,,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Network Engineer,15-1244.00,Network and Computer Systems Administrators,medium,alternatives 15-1241.00 / 15-1231.00,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Qa Engineer,15-1253.00,Software Quality Assurance Analysts and Testers,high,Software Quality Assurance Analysts and Testers,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Security Engineer,15-1299.05,Information Security Engineers,high,exact match: Information Security Engineers,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Security Officer,33-9032.00,Security Guards,low,"DATA QUALITY: likely physical security guard, NOT IT - verify before use",O*NET 31.1 Database occupation_data.csv,2026-12-20
+Security Shift Supervisor,33-1091.00,First-Line Supervisors of Security Workers,medium,DATA QUALITY: physical security (First-Line Supervisors of Security Workers),O*NET 31.1 Database occupation_data.csv,2026-12-20
+Security Supervisor,33-1091.00,First-Line Supervisors of Security Workers,medium,DATA QUALITY: physical security supervision,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Software Engineer,15-1252.00,Software Developers,high,,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Systems Administrator,15-1244.00,Network and Computer Systems Administrators,high,,O*NET 31.1 Database occupation_data.csv,2026-12-20
+Systems Engineer,15-1299.08,Computer Systems Engineers/Architects,high,Computer Systems Engineers/Architects (IT context),O*NET 31.1 Database occupation_data.csv,2026-12-20
+Ui Ux Designer,15-1255.00,Web and Digital Interface Designers,high,Web and Digital Interface Designers,O*NET 31.1 Database occupation_data.csv,2026-12-20

@@ -13,3 +13,5 @@ data/
 database/
 models/
 outputs/
+# curated research outputs are source, not raw data:
+!docs/research/*.csv
