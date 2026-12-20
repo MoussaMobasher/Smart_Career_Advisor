@@ -214,6 +214,19 @@ def grade_question(question_type, payload, answer_text):
         f"(gradable now: {', '.join(GRADABLE_TYPES)})")
 
 
+def correct_answer_of(question_type, payload):
+    """The stored reference answer, revealed ONLY after grading (submit_answer
+    feedback) or when reviewing an already-answered question (P7 agent).
+    Never call this to build a question view - see _public_question."""
+    if question_type == "mcq":
+        return payload.get("answer")
+    if question_type == "code_output":
+        return payload.get("expected_output")
+    if question_type in ("coding", "debug"):
+        return payload.get("reference_solution")
+    return None
+
+
 # ------------------------------------------------------------- helpers
 def _public_question(row):
     """Sanitize a question for delivery: never leak answer/expected_output/
@@ -473,12 +486,10 @@ class AssessmentService:
                      "grading": grade["evidence"],
                  }, ensure_ascii=False)))
 
-            if row["question_type"] == "mcq":
-                correct_answer = payload.get("answer")
-            elif row["question_type"] == "code_output":
-                correct_answer = payload.get("expected_output")
-            else:  # coding / debug: reveal the reference solution after grading
-                correct_answer = payload.get("reference_solution")
+            if row["question_type"] in ("mcq", "code_output", "coding", "debug"):
+                correct_answer = correct_answer_of(row["question_type"], payload)
+            else:
+                correct_answer = None
             return {
                 "session_id": session_id,
                 "question_id": question_id,

@@ -17,7 +17,7 @@ NEW_TABLES = [
     "competency_frameworks", "framework_skills", "sub_skills", "questions",
     "question_versions", "test_sessions", "session_questions", "student_answers",
     "coding_submissions", "test_case_results", "skill_proficiency",
-    "assessment_evidence",
+    "assessment_evidence", "ai_artifacts",
 ]
 
 LEGACY_TABLES = [
@@ -160,12 +160,19 @@ class TestAssessmentSchema(unittest.TestCase):
             conn.execute(
                 "INSERT INTO skill_proficiency(student_id,skill_id,sub_skill_id,level_label) "
                 "VALUES(?,?,?,?)", (self.student_id, skill_id, sub_id, "beginner"))
+            conn.execute(
+                "INSERT INTO ai_artifacts(student_id,skill_id,kind,content,"
+                "generation,provider,validation_status) VALUES(?,?,?,?,?,?,?)",
+                (self.student_id, skill_id, "coach_summary", "{}",
+                 "deterministic", "agent_rule_v1", "final"))
         self.db.delete_student(self.student_id)
         with self._conn() as conn:
             self.assertIsNone(conn.execute(
                 "SELECT 1 FROM test_sessions WHERE id=?", (session_id,)).fetchone())
             self.assertEqual(conn.execute(
                 "SELECT COUNT(*) FROM skill_proficiency").fetchone()[0], 0)
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM ai_artifacts").fetchone()[0], 0)
 
     def test_proficiency_rollup_unique_per_student_skill(self):
         with self._conn() as conn:

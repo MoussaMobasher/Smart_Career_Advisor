@@ -61,6 +61,15 @@ item analysis (P13). Adaptive testing (`mode='adaptive'`) walks the target
 difficulty ±1 with the answer history and stops on ceiling/floor convergence or
 an item cap — rule-based, **not IRT**, stated honestly.
 
+**Implemented (P7):** `src/agent.py` — an advisor agent that READS the
+deterministic engines' outputs and never writes to them (enforced by test).
+Deterministic `facts` (weakest-first plan tiers, coverage, stored explanations)
+are authoritative (`agent_rule_v1`); an optional LLM provider (assumption A5,
+not yet chosen) may only rephrase the narrative and is persisted with
+`validation_status='draft'` until human review. All artifacts are audited in
+the `ai_artifacts` table (migration 003). Without a provider the agent is
+fully functional on templates — plain Python, no LangChain.
+
 ---
 
 ## 3. Proficiency Scale (DRAFT — experimental until calibrated)
