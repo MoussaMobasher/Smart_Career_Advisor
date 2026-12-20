@@ -80,6 +80,16 @@ unchanged. Each recommendation is enriched with the P1 O*NET mapping
 get `onet=None` (no invented occupations), and mapping confidence/DATA QUALITY
 notes pass through verbatim.
 
+**Implemented (P9):** `src/cv_builder.py` — an evidence-based CV generated
+from stored rows only (students / skill_proficiency / student_answers counts /
+O*NET mapping). Measured vs declared skills are visibly separated (evidence
+beats self-report, same rule as P8); `insufficient_evidence` and never-
+attempted sub-skills never appear; coaching content (weaknesses) stays in the
+P7 agent, not on the CV. Bilingual en/ar renderers; optional LLM may rephrase
+ONLY the summary from a facts-only prompt → `validation_status='draft'`
+(project rule), deterministic documents are `'final'`. Stored in
+`cv_documents` (migration 004).
+
 ---
 
 ## 3. Proficiency Scale (DRAFT — experimental until calibrated)
