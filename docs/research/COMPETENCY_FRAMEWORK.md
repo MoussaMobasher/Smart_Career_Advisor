@@ -36,6 +36,13 @@ Framework (e.g., "SCA Technical Skills v0.1")
 
 **Planned tables:** `competency_frameworks`, `framework_skills`, `sub_skills`, `learning_objectives`.
 
+**Implemented (P3):** the framework + Python pilot are seeded from
+`seeds/python_framework_v1.json` via `python -m src.seed` (idempotent, never overwrites).
+27 items (13 mcq, 14 code_output) exist with `validation_status=draft` and
+`generated_by=llm:mimo-v2.6-flash` per the item-writing rules; after human review run
+`python -m src.seed --approve`. Question payload schemas are enforced by
+`src/seed.py:validate_question` and covered in `tests/test_question_bank.py`.
+
 ---
 
 ## 3. Proficiency Scale (DRAFT — experimental until calibrated)

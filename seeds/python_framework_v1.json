@@ -1,0 +1,676 @@
+{
+  "seed_version": 1,
+  "note": "Phase P3 seed. Content class: research_based (framework) / ai_generated (questions). All items start validation_status=draft per COMPETENCY_FRAMEWORK.md item-writing rules; run `python -m src.seed --approve` only after human review.",
+  "framework": {
+    "code": "SCA-TECH-v0.1",
+    "name": "SCA Technical Skills",
+    "version": "0.1",
+    "status": "draft",
+    "source": "docs/research/COMPETENCY_FRAMEWORK.md (2026-12-20); occupational links grounded in O*NET 31.1 (CC BY 4.0), see docs/research/SOURCES.md"
+  },
+  "skill": {
+    "skill_key": "SK-PYTHON",
+    "name": "Python",
+    "category": "Programming",
+    "dataset_skill_name": "python",
+    "content_class": "research_based",
+    "status": "draft"
+  },
+  "sub_skills": [
+    {
+      "sub_skill_key": "PY-01",
+      "name": "Variables & assignment",
+      "difficulty": 1,
+      "learning_objectives": [
+        "Declare and reassign variables",
+        "Predict the value of names after reassignment",
+        "Recognise valid identifier syntax"
+      ],
+      "evaluation_method": "mcq|code_output",
+      "success_standard": ">=70% correct across approved difficulty-1 items",
+      "content_class": "research_based",
+      "status": "draft",
+      "questions": [
+        {
+          "question_key": "PY-01-q01",
+          "question_type": "mcq",
+          "difficulty": 1,
+          "stem": {"en": "What is the value of x after the following code?\n\nx = 5\nx = x + 3", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "5"},
+              {"id": "b", "text": "8"},
+              {"id": "c", "text": "5 + 3"},
+              {"id": "d", "text": "A NameError is raised"}
+            ],
+            "answer": "b"
+          },
+          "explanation": "The second statement rebinds the name x to the value 5 + 3 = 8. Assignment never produces the text '5 + 3' unless both operands are strings.",
+          "learning_objective": "Predict the value of names after reassignment",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-01",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-01-q02",
+          "question_type": "code_output",
+          "difficulty": 1,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "a = 10\nb = a\na = 20\nprint(b)",
+            "expected_output": "10",
+            "match": "whitespace"
+          },
+          "explanation": "b is bound to 10 when 'b = a' runs; later rebinding of a does not change b.",
+          "learning_objective": "Predict the value of names after reassignment",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-01",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-01-q03",
+          "question_type": "mcq",
+          "difficulty": 1,
+          "stem": {"en": "Which of the following is a valid Python variable name?", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "2nd_value"},
+              {"id": "b", "text": "my-var"},
+              {"id": "c", "text": "total_sum"},
+              {"id": "d", "text": "class"}
+            ],
+            "answer": "c"
+          },
+          "explanation": "Identifiers must start with a letter or underscore and may contain letters, digits and underscores. '2nd_value' starts with a digit, 'my-var' contains a hyphen, and 'class' is a reserved keyword.",
+          "learning_objective": "Recognise valid identifier syntax",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-01",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "sub_skill_key": "PY-02",
+      "name": "Data types & coercion",
+      "difficulty": 1,
+      "learning_objectives": [
+        "Identify built-in types",
+        "Predict implicit conversions between numeric types",
+        "Choose the correct explicit conversion function"
+      ],
+      "evaluation_method": "mcq|code_output",
+      "success_standard": ">=70% correct; no systematic str/int confusion",
+      "content_class": "research_based",
+      "status": "draft",
+      "questions": [
+        {
+          "question_key": "PY-02-q01",
+          "question_type": "code_output",
+          "difficulty": 1,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "print(type(7 / 2))",
+            "expected_output": "<class 'float'>",
+            "match": "whitespace"
+          },
+          "explanation": "In Python 3 the / operator is true division and always returns a float, even when both operands are integers.",
+          "learning_objective": "Predict implicit conversions between numeric types",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-02",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-02-q02",
+          "question_type": "mcq",
+          "difficulty": 1,
+          "stem": {"en": "What does int(\"42\") return?", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "42 (int)"},
+              {"id": "b", "text": "\"42\" (str)"},
+              {"id": "c", "text": "42.0 (float)"},
+              {"id": "d", "text": "A ValueError"}
+            ],
+            "answer": "a"
+          },
+          "explanation": "int() parses a decimal string into an integer. float(\"42\") would produce 42.0; \"42\" + 1 would raise TypeError.",
+          "learning_objective": "Choose the correct explicit conversion function",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-02",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-02-q03",
+          "question_type": "code_output",
+          "difficulty": 2,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "print(int(\"3\") + 2.5)",
+            "expected_output": "5.5",
+            "match": "whitespace"
+          },
+          "explanation": "int(\"3\") is 3; adding a float promotes the result to 5.5.",
+          "learning_objective": "Predict implicit conversions between numeric types",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-02",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "sub_skill_key": "PY-03",
+      "name": "Conditions",
+      "difficulty": 1,
+      "learning_objectives": [
+        "Trace if/elif/else flow",
+        "Evaluate truthiness of values",
+        "Recognise common comparison pitfalls"
+      ],
+      "evaluation_method": "code_output|debug",
+      "success_standard": ">=70% including edge cases (empty, 0, None)",
+      "content_class": "research_based",
+      "status": "draft",
+      "questions": [
+        {
+          "question_key": "PY-03-q01",
+          "question_type": "code_output",
+          "difficulty": 1,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "x = 0\nif x:\n    print(\"truthy\")\nelse:\n    print(\"falsy\")",
+            "expected_output": "falsy",
+            "match": "whitespace"
+          },
+          "explanation": "0 is falsy in Python, so the else branch runs. Only empty containers, None, '', 0, 0.0 and False are falsy among common values.",
+          "learning_objective": "Evaluate truthiness of values",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-03",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-03-q02",
+          "question_type": "mcq",
+          "difficulty": 2,
+          "stem": {"en": "What is the value of the expression: 5 > 3 == 3 ?", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "True"},
+              {"id": "b", "text": "False"},
+              {"id": "c", "text": "TypeError"},
+              {"id": "d", "text": "3"}
+            ],
+            "answer": "a"
+          },
+          "explanation": "Comparisons chain in Python: 5 > 3 == 3 means (5 > 3) and (3 == 3), which is True and True. The common mistake is reading it left-to-right as ((5 > 3) == 3), i.e. (True == 3), which is False.",
+          "learning_objective": "Recognise common comparison pitfalls",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-03",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-03-q03",
+          "question_type": "code_output",
+          "difficulty": 2,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "x = 10\nif x > 5:\n    print(\"A\")\nif x > 20:\n    print(\"B\")",
+            "expected_output": "A",
+            "match": "whitespace"
+          },
+          "explanation": "These are two independent if statements, not if/elif. The first condition is true (prints A); the second is false (no B).",
+          "learning_objective": "Trace if/elif/else flow",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-03",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "sub_skill_key": "PY-04",
+      "name": "Loops",
+      "difficulty": 2,
+      "learning_objectives": [
+        "Trace for/while iteration",
+        "Use range correctly (start, stop, step)",
+        "Reason about nested loops and termination"
+      ],
+      "evaluation_method": "code_output|debug",
+      "success_standard": ">=70% on difficulty <=2 with nested loops included",
+      "content_class": "research_based",
+      "status": "draft",
+      "questions": [
+        {
+          "question_key": "PY-04-q01",
+          "question_type": "code_output",
+          "difficulty": 2,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "total = 0\nfor i in range(1, 5):\n    total += i\nprint(total)",
+            "expected_output": "10",
+            "match": "whitespace"
+          },
+          "explanation": "range(1, 5) yields 1, 2, 3, 4 (the stop value is excluded): 1+2+3+4 = 10.",
+          "learning_objective": "Use range correctly (start, stop, step)",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-04",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-04-q02",
+          "question_type": "mcq",
+          "difficulty": 1,
+          "stem": {"en": "How many times does the loop body run, and with which values of i?\n\nfor i in range(3):\n    print(i)", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "3 times: 0, 1, 2"},
+              {"id": "b", "text": "3 times: 1, 2, 3"},
+              {"id": "c", "text": "2 times: 0, 1"},
+              {"id": "d", "text": "4 times: 0, 1, 2, 3"}
+            ],
+            "answer": "a"
+          },
+          "explanation": "range(3) starts at 0 by default and stops before 3, producing 0, 1, 2.",
+          "learning_objective": "Use range correctly (start, stop, step)",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-04",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-04-q03",
+          "question_type": "code_output",
+          "difficulty": 3,
+          "stem": {"en": "What does this code print (one line per output line)?", "ar": null},
+          "payload": {
+            "code": "for i in range(2):\n    for j in range(i):\n        print(i, j)",
+            "expected_output": "1 0",
+            "match": "whitespace"
+          },
+          "explanation": "When i = 0 the inner range(0) is empty; when i = 1 the inner loop runs once with j = 0, printing '1 0'.",
+          "learning_objective": "Reason about nested loops and termination",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-04",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "sub_skill_key": "PY-05",
+      "name": "Functions",
+      "difficulty": 2,
+      "learning_objectives": [
+        "Write functions with parameters and return values",
+        "Trace nested calls and the call stack",
+        "Explain default and mutable-argument pitfalls"
+      ],
+      "evaluation_method": "mcq|coding|debug",
+      "success_standard": "All hidden tests pass for basic signatures; explain pass-by-reference",
+      "content_class": "research_based",
+      "status": "draft",
+      "questions": [
+        {
+          "question_key": "PY-05-q01",
+          "question_type": "mcq",
+          "difficulty": 3,
+          "stem": {"en": "What does this code print?\n\ndef f(x, acc=[]):\n    acc.append(x)\n    return acc\n\nprint(f(1), f(2))", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "[1] [2]"},
+              {"id": "b", "text": "[1, 2] [1, 2]"},
+              {"id": "c", "text": "[1] [1]"},
+              {"id": "d", "text": "TypeError: default argument must be immutable"}
+            ],
+            "answer": "b"
+          },
+          "explanation": "The default list is created once when the function is defined and shared between calls, so the second call sees the list already containing 1. Never use a mutable default argument.",
+          "learning_objective": "Explain default and mutable-argument pitfalls",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-05",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-05-q02",
+          "question_type": "code_output",
+          "difficulty": 2,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "def double(n):\n    return n * 2\n\nresult = double(double(3))\nprint(result)",
+            "expected_output": "12",
+            "match": "whitespace"
+          },
+          "explanation": "Inner call double(3) returns 6; the outer call double(6) returns 12.",
+          "learning_objective": "Trace nested calls and the call stack",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-05",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-05-q03",
+          "question_type": "mcq",
+          "difficulty": 1,
+          "stem": {"en": "What does the return statement do?", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "Prints the value to the console"},
+              {"id": "b", "text": "Ends the function and passes a value back to the caller"},
+              {"id": "c", "text": "Stores the value in a global variable"},
+              {"id": "d", "text": "Restarts the function from the beginning"}
+            ],
+            "answer": "b"
+          },
+          "explanation": "return immediately ends the function execution and evaluates to the given value at the call site. Printing is a separate side effect (print).",
+          "learning_objective": "Write functions with parameters and return values",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-05",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "sub_skill_key": "PY-06",
+      "name": "Object-oriented programming",
+      "difficulty": 3,
+      "learning_objectives": [
+        "Design classes with state and behaviour",
+        "Explain the role of self and instance attributes",
+        "Distinguish class definition from instantiation"
+      ],
+      "evaluation_method": "mcq|coding|scenario",
+      "success_standard": "Hidden tests pass; correct use of self; justified design choice in scenario",
+      "content_class": "research_based",
+      "status": "draft",
+      "questions": [
+        {
+          "question_key": "PY-06-q01",
+          "question_type": "mcq",
+          "difficulty": 3,
+          "stem": {"en": "Inside an instance method, what does self refer to?", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "The class itself"},
+              {"id": "b", "text": "The current instance the method was called on"},
+              {"id": "c", "text": "The parent class"},
+              {"id": "d", "text": "A module-level global variable"}
+            ],
+            "answer": "b"
+          },
+          "explanation": "self is the first parameter of an instance method and binds to the object the method was called on, giving access to its attributes (self.x).",
+          "learning_objective": "Explain the role of self and instance attributes",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-06",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-06-q02",
+          "question_type": "code_output",
+          "difficulty": 3,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "class Counter:\n    def __init__(self):\n        self.n = 0\n\n    def inc(self):\n        self.n += 1\n\nc = Counter()\nc.inc()\nc.inc()\nprint(c.n)",
+            "expected_output": "2",
+            "match": "whitespace"
+          },
+          "explanation": "Each call to inc() increments the instance attribute self.n, so after two calls c.n is 2.",
+          "learning_objective": "Design classes with state and behaviour",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-06",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-06-q03",
+          "question_type": "mcq",
+          "difficulty": 2,
+          "stem": {"en": "Given 'class Dog:', which line creates an instance of the class?", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "class Dog:"},
+              {"id": "b", "text": "dog = Dog()"},
+              {"id": "c", "text": "def Dog():"},
+              {"id": "d", "text": "import Dog"}
+            ],
+            "answer": "b"
+          },
+          "explanation": "Calling the class name like a function (Dog()) constructs a new instance; 'class Dog:' defines it, and 'def Dog():' would define a function with that name instead.",
+          "learning_objective": "Distinguish class definition from instantiation",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-06",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "sub_skill_key": "PY-07",
+      "name": "Exception handling",
+      "difficulty": 3,
+      "learning_objectives": [
+        "Use try/except/else/finally correctly",
+        "Catch specific exception types instead of bare except",
+        "Avoid swallowing errors silently"
+      ],
+      "evaluation_method": "debug|coding|mcq",
+      "success_standard": "Catches the right exception type in >=70% items; no bare except in coding",
+      "content_class": "research_based",
+      "status": "draft",
+      "questions": [
+        {
+          "question_key": "PY-07-q01",
+          "question_type": "code_output",
+          "difficulty": 3,
+          "stem": {"en": "What does this code print (one line per output line)?", "ar": null},
+          "payload": {
+            "code": "try:\n    print(1 / 0)\nexcept ZeroDivisionError:\n    print(\"caught\")\nexcept Exception:\n    print(\"other\")\nfinally:\n    print(\"done\")",
+            "expected_output": "caught\ndone",
+            "match": "whitespace"
+          },
+          "explanation": "1 / 0 raises ZeroDivisionError, so the first matching handler prints 'caught'. The finally block always runs and prints 'done'.",
+          "learning_objective": "Use try/except/else/finally correctly",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-07",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-07-q02",
+          "question_type": "mcq",
+          "difficulty": 3,
+          "stem": {"en": "Code calls int(user_input) where user_input may be 'abc'. Which handler is most appropriate?", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "except:"},
+              {"id": "b", "text": "except ValueError:"},
+              {"id": "c", "text": "except as e:"},
+              {"id": "d", "text": "except KeyboardInterrupt:"}
+            ],
+            "answer": "b"
+          },
+          "explanation": "int('abc') raises ValueError. Catching the specific type documents the expected failure; a bare except hides real bugs and can swallow KeyboardInterrupt/SystemExit.",
+          "learning_objective": "Catch specific exception types instead of bare except",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-07",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-07-q03",
+          "question_type": "code_output",
+          "difficulty": 3,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "try:\n    int(\"abc\")\nexcept ValueError:\n    print(\"bad\")\nelse:\n    print(\"ok\")",
+            "expected_output": "bad",
+            "match": "whitespace"
+          },
+          "explanation": "The else block runs only when no exception occurred; here ValueError is raised, so the except block prints 'bad'.",
+          "learning_objective": "Use try/except/else/finally correctly",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-07",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "sub_skill_key": "PY-08",
+      "name": "Data structures",
+      "difficulty": 3,
+      "learning_objectives": [
+        "Select an appropriate built-in collection",
+        "Trace operations including slicing and dict access",
+        "Reason about mutability and basic complexity"
+      ],
+      "evaluation_method": "code_output|coding",
+      "success_standard": ">=70% including one complexity-reasoning item per set",
+      "content_class": "research_based",
+      "status": "draft",
+      "questions": [
+        {
+          "question_key": "PY-08-q01",
+          "question_type": "code_output",
+          "difficulty": 3,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "d = {\"a\": 1, \"b\": 2}\nd[\"c\"] = 3\nprint(len(d))",
+            "expected_output": "3",
+            "match": "whitespace"
+          },
+          "explanation": "Assigning d['c'] adds a third key, so len(d) is 3.",
+          "learning_objective": "Trace operations including slicing and dict access",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-08",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-08-q02",
+          "question_type": "mcq",
+          "difficulty": 2,
+          "stem": {"en": "Which of these built-in collections is immutable?", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "list"},
+              {"id": "b", "text": "set"},
+              {"id": "c", "text": "tuple"},
+              {"id": "d", "text": "dict"}
+            ],
+            "answer": "c"
+          },
+          "explanation": "Tuples cannot be changed after creation; list, set and dict are all mutable. (Strings and bytes are also immutable.)",
+          "learning_objective": "Select an appropriate built-in collection",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-08",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-08-q03",
+          "question_type": "code_output",
+          "difficulty": 3,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "nums = [1, 2, 3, 4]\nprint(nums[1:3])",
+            "expected_output": "[2, 3]",
+            "match": "whitespace"
+          },
+          "explanation": "Slicing [1:3] includes index 1 and excludes index 3, yielding the elements 2 and 3.",
+          "learning_objective": "Trace operations including slicing and dict access",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-08",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "sub_skill_key": "PY-09",
+      "name": "Problem solving",
+      "difficulty": 4,
+      "learning_objectives": [
+        "Decompose a novel problem into steps",
+        "Produce a correct, readable solution",
+        "Justify time complexity of a solution"
+      ],
+      "evaluation_method": "coding|scenario",
+      "success_standard": "All functional tests plus rubric score >= threshold set at calibration (P13)",
+      "content_class": "research_based",
+      "status": "draft",
+      "questions": [
+        {
+          "question_key": "PY-09-q01",
+          "question_type": "mcq",
+          "difficulty": 4,
+          "stem": {"en": "What is the amortized time complexity of appending one element to the end of a Python list?", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "O(1) amortized"},
+              {"id": "b", "text": "O(n)"},
+              {"id": "c", "text": "O(log n)"},
+              {"id": "d", "text": "O(n^2)"}
+            ],
+            "answer": "a"
+          },
+          "explanation": "Lists over-allocate, so appends are O(1) on average; only the occasional resize costs O(n), which is amortized away.",
+          "learning_objective": "Justify time complexity of a solution",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-09",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-09-q02",
+          "question_type": "code_output",
+          "difficulty": 4,
+          "stem": {"en": "What does this code print?", "ar": null},
+          "payload": {
+            "code": "def count_unique(words):\n    return len(set(words))\n\nprint(count_unique([\"a\", \"b\", \"a\"]))",
+            "expected_output": "2",
+            "match": "whitespace"
+          },
+          "explanation": "set() removes duplicates, so ['a', 'b', 'a'] becomes {'a', 'b'} and len is 2. The approach is O(n) in the number of words.",
+          "learning_objective": "Produce a correct, readable solution",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-09",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        },
+        {
+          "question_key": "PY-09-q03",
+          "question_type": "mcq",
+          "difficulty": 4,
+          "stem": {"en": "You must find the largest value in an unsorted list of n numbers at minimal worst-case cost. Which approach is best?", "ar": null},
+          "payload": {
+            "options": [
+              {"id": "a", "text": "Sort the list, then take the last element: O(n log n)"},
+              {"id": "b", "text": "Single pass keeping a running maximum: O(n)"},
+              {"id": "c", "text": "Compare every pair of elements: O(n^2)"},
+              {"id": "d", "text": "Sample random elements until one looks large enough"}
+            ],
+            "answer": "b"
+          },
+          "explanation": "A single pass with a running maximum visits each element once (O(n)) and is always correct; sorting is asymptotically slower and pair comparison is worse. Random sampling is not guaranteed correct.",
+          "learning_objective": "Decompose a novel problem into steps",
+          "source": "COMPETENCY_FRAMEWORK.md#PY-09",
+          "generated_by": "llm:mimo-v2.6-flash",
+          "validation_status": "draft",
+          "version": 1
+        }
+      ]
+    }
+  ]
+}
