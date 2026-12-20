@@ -7,6 +7,10 @@ DATA_PROCESSED = BASE_DIR / "data" / "processed"
 MODELS_DIR = BASE_DIR / "models"
 OUTPUTS_DIR = BASE_DIR / "outputs"
 DB_DIR = BASE_DIR / "database"
+DATA_EXTERNAL = BASE_DIR / "data" / "external"
+ONET_DIR = DATA_EXTERNAL / "onet"                    # P8: downloaded O*NET 31.1
+DOCS_RESEARCH = BASE_DIR / "docs" / "research"
+OCCUPATION_MAPPING = DOCS_RESEARCH / "occupation_mapping.csv"   # P1 mapping
 
 PROCESSED_FILE = DATA_PROCESSED / "jobs_clean.csv"
 REPORT_FILE = DATA_PROCESSED / "cleaning_report.json"
@@ -47,5 +51,5 @@ ALLOWED_EMAIL_DOMAINS = {
 }
 ALLOW_EDU_EMAILS = True     # also accept university emails (.edu, .edu.eg, .ac.uk ...)
 
-for _d in (DATA_RAW, DATA_PROCESSED, MODELS_DIR, OUTPUTS_DIR, DB_DIR):
+for _d in (DATA_RAW, DATA_PROCESSED, MODELS_DIR, OUTPUTS_DIR, DB_DIR, DATA_EXTERNAL):
     _d.mkdir(parents=True, exist_ok=True)

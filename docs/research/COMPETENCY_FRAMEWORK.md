@@ -70,6 +70,16 @@ not yet chosen) may only rephrase the narrative and is persisted with
 the `ai_artifacts` table (migration 003). Without a provider the agent is
 fully functional on templates — plain Python, no LangChain.
 
+**Implemented (P8):** `src/career.py` bridges the proficiency profile to job
+recommendations: levels map through the documented `LEVEL_TO_SCALE`
+(beginner→1 … advanced→4, never 5 — the assessment covers fundamentals only),
+`insufficient_evidence` contributes nothing (never guessed), and evidence
+overrides self-reported levels while all other legacy inputs pass through
+unchanged. Each recommendation is enriched with the P1 O*NET mapping
+(`occupation_mapping.csv`) + `occupation_data.csv` description; unmatched jobs
+get `onet=None` (no invented occupations), and mapping confidence/DATA QUALITY
+notes pass through verbatim.
+
 ---
 
 ## 3. Proficiency Scale (DRAFT — experimental until calibrated)

@@ -9,6 +9,9 @@ from config import (ALLOW_EDU_EMAILS, ALLOWED_EMAIL_DOMAINS, DB_PATH, REPORT_FIL
                     TOP_N)
 from src.data_processing import normalize_skill  # noqa: E402
 from src.database import Database  # noqa: E402
+from src.career import (CareerIntelligence,  # noqa: E402
+                        assessed_skill_levels, merge_skill_sources)
+from src.scoring import get_profile  # noqa: E402
 from src.security import hash_password, verify_password  # noqa: E402
 from src.recommender import ModelNotReady, Recommender, load_bundle  # noqa: E402
 
@@ -45,6 +48,7 @@ class ServiceError(Exception):
 class CareerService:
     def __init__(self, db_path=DB_PATH, bundle=None, require_model=False):
         self.db = Database(db_path)
+        self.career_intel = CareerIntelligence()   # P8: O*NET enrichment
         self._bundle = bundle
         self._recommender = None
         try:
@@ -142,9 +146,25 @@ class CareerService:
         return interests
 
     # ------------------------------------------------------ assessment
+    def assessed_skills(self, student_id):
+        """P8: assessment-derived skill levels for the recommender.
+        {} when the student has no proficiency profile yet (or it is still
+        'insufficient_evidence') — a missing level is never guessed."""
+        self.get_student(student_id)
+        try:
+            with self.db.conn() as c:
+                profile = get_profile(c, student_id, "SK-PYTHON")
+        except ValueError:
+            return {}
+        known = set(self.bundle["all_skills"]) if self.model_ready else None
+        return assessed_skill_levels(profile, known_skills=known)
+
     def run_assessment(self, student_id, top_n=TOP_N):
         student = self.get_student(student_id)
-        skills = self.db.get_student_skills(student_id)
+        # P8: evidence-based levels override self-reported ones for assessed
+        # skills; students without a profile keep the exact legacy input.
+        assessed = self.assessed_skills(student_id)
+        skills = merge_skill_sources(assessed, self.db.get_student_skills(student_id))
         if not skills:
             raise ServiceError("need_skills")
         for learned in self.db.get_learning_progress(student_id):
@@ -154,6 +174,7 @@ class CareerService:
             recs = self.recommender.recommend(skills, interests, student.get("major") or "", top_n)
         except ModelNotReady as e:
             raise ServiceError(str(e))
+        self.career_intel.enrich(recs)      # P8: additive 'onet' key, no score changes
         aid = self.db.save_assessment(student_id, recs, self.bundle.get("data_source", "unknown"))
         return {"assessment_id": aid, "recommendations": recs}
 

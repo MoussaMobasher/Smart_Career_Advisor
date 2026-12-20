@@ -16,8 +16,8 @@ _ROOT = Path(__file__).resolve().parent
 _WATCHED = sorted(_ROOT.glob("src/*.py")) + [_ROOT / "config.py"]
 _RELOAD_ORDER = ["config", "src.utils", "src.translations", "src.security",
                  "src.data_processing", "src.migrations", "src.database", "src.analysis",
-                 "src.recommender", "src.services", "src.seed", "src.sandbox",
-                 "src.scoring", "src.assessment", "src.agent"]
+                 "src.recommender", "src.career", "src.scoring", "src.services",
+                 "src.seed", "src.sandbox", "src.assessment", "src.agent"]
 
 
 def _code_version():
