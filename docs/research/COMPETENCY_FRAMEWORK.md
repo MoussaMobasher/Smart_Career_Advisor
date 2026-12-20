@@ -90,6 +90,15 @@ ONLY the summary from a facts-only prompt → `validation_status='draft'`
 (project rule), deterministic documents are `'final'`. Stored in
 `cv_documents` (migration 004).
 
+**Implemented (P10):** `src/job_integration.py` — `CareerService.
+occupation_brief()` returns O*NET tasks, essential-skill importance/level and
+a technology skill gap against the student's profile, read verbatim from the
+downloaded CSVs. The gap is an exact-name set operation over O*NET's own
+`Hot Technology`/`In Demand` flags (no fuzzy matching — `MySQL` never silently
+satisfies `sql`); matched tools carry `source='assessed'` (measured level) or
+`source='declared'` (self-report). Usage limits documented in
+`docs/research/SOURCES.md §5`.
+
 ---
 
 ## 3. Proficiency Scale (DRAFT — experimental until calibrated)

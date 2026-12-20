@@ -11,6 +11,8 @@ from src.data_processing import normalize_skill  # noqa: E402
 from src.database import Database  # noqa: E402
 from src.career import (CareerIntelligence,  # noqa: E402
                         assessed_skill_levels, merge_skill_sources)
+from src.job_integration import (OccupationIntel, build_skill_gap,  # noqa: E402
+                                 build_skill_index)
 from src.scoring import get_profile  # noqa: E402
 from src.security import hash_password, verify_password  # noqa: E402
 from src.recommender import ModelNotReady, Recommender, load_bundle  # noqa: E402
@@ -49,6 +51,7 @@ class CareerService:
     def __init__(self, db_path=DB_PATH, bundle=None, require_model=False):
         self.db = Database(db_path)
         self.career_intel = CareerIntelligence()   # P8: O*NET enrichment
+        self.occupation_intel = OccupationIntel()  # P10: tasks/skills/gaps
         self._bundle = bundle
         self._recommender = None
         try:
@@ -158,6 +161,35 @@ class CareerService:
             return {}
         known = set(self.bundle["all_skills"]) if self.model_ready else None
         return assessed_skill_levels(profile, known_skills=known)
+
+    def occupation_brief(self, student_id, job_title, intel=None):
+        """P10: everything O*NET knows about an occupation + the student's
+        exact-name skill gap against its demanded technologies.
+
+        Raises ServiceError('unknown_occupation') when the title has no P1
+        mapping — an unmapped occupation is reported, never invented."""
+        self.get_student(student_id)
+        occ = self.career_intel.occupation_for(job_title)
+        if occ is None:
+            raise ServiceError("unknown_occupation")
+        intel = intel or self.occupation_intel
+        code = occ["onet_soc_code"]
+        detail = self.career_intel.onet_record(code) or {}
+
+        assessed = self.assessed_skills(student_id)
+        declared = self.db.get_student_skills(student_id)
+        index = build_skill_index(assessed, declared)
+        gap = build_skill_gap(index, intel.technology_names(code))
+
+        return {
+            "occupation": {**occ, "description": detail.get("description")
+                           or None},
+            "soc_code": code,
+            "tasks": intel.tasks(code),
+            "essential_skills": intel.essential_skills(code),
+            "technology_gap": gap,
+            "onet_files_available": intel.available,
+        }
 
     def run_assessment(self, student_id, top_n=TOP_N):
         student = self.get_student(student_id)

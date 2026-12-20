@@ -112,3 +112,26 @@ Every piece of assessment content must be tagged with exactly one class (per ori
 1. **Physical-security titles in an IT dataset:** `Security Officer`, `Security Supervisor`, `Security Shift Supervisor` (3 of 30 classes) map to O*NET-SOC **33-9032.00 / 33-1091.00** (guard/first-line supervision), not cybersecurity. They entered through `TITLE_KEYWORDS = [... "security" ...]` in `config.py`. Decision needed: keep (they are real job-market classes), retrain without them, or tighten the keyword filter. **Flagged, not changed.**
 2. **Ambiguous titles:** `Automation Engineer`, `Developer`, `It Specialist` lack a distinct O*NET-SOC; mapping confidence recorded in `occupation_mapping.csv`.
 3. **Skill spelling duplicates in source data:** e.g., `problem solving` (1,519) vs `problemsolving` (1,259) — candidate for an alias in `SKILL_ALIASES` (`src/data_processing.py`); **flagged, not changed** (would alter the model).
+
+---
+
+## 5. Job-Data Usage Limits (P10)
+
+What the platform's "job integration" does and does **not** claim:
+
+1. **No live job feed.** Job classes and posting counts come from the Kaggle
+   LinkedIn snapshot (§1.3, license **unverified — A2**), not from a live job
+   board API. Recommendations are relative to that snapshot's distribution.
+2. **O*NET usage is verbatim and offline.** `src/job_integration.py` reads the
+   downloaded P1 CSVs only: task statements, essential-skill importance/level,
+   and technology skills. Nothing is paraphrased by code; the O*NET files are
+   gitignored (redistribution not licensed by us — §1.1 attribution applies).
+3. **"Demanded tools" = O*NET's own flags.** The skill-gap input is filtered
+   to rows with `Hot Technology='Y'` **or** `In Demand='Y'`. This is O*NET's
+   curation, not ours, and is stated wherever the gap is shown.
+4. **Exact-name gap matching only.** The student's assessed/declared skills
+   are compared to O*NET tool names by lower-cased exact match. No fuzzy
+   matching: `MySQL` does **not** silently satisfy `sql` (a false "matched"
+   would overstate readiness). Extending the alias map is future work.
+5. **ESCO still pending** (§3): until the manual download completes, no ESCO
+   concepts appear anywhere in the product.
