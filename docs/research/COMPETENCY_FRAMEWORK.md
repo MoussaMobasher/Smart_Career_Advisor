@@ -1,0 +1,99 @@
+# Skill Competency Framework — v0.1 (Pilot: Python)
+
+> **Status:** 🟡 **DRAFT — awaiting review before any question is generated**
+> **Created:** 2026-12-20 · **Phase:** P1 · **Content class:** Research-based assessment content
+> **Companion files:** `SOURCES.md` (source registry) · `occupation_mapping.csv` (O*NET-SOC linkage)
+>
+> O*NET and ESCO define **which occupations need which skills** — they do not define how to test
+> a student's proficiency. Sub-skills, objectives, and criteria below are human-authored,
+> grounded in standard CS curricula and linked to registered sources; they are **not** official
+> O*NET/ESCO statements and must not be presented as such.
+
+---
+
+## 1. Design Principles
+
+1. **Evidence over self-report** — every proficiency claim traces to stored assessment evidence.
+2. **No invented occupational requirements** — occupation↔skill links come from `occupation_mapping.csv` + O*NET files, never from guesswork.
+3. **Every sub-skill is testable** — each defines learning objectives, suitable question types, an evaluation method, and a success standard *before* any question exists.
+4. **Transparent scoring** — thresholds in this document are `experimental` until calibrated; the UI must show confidence and evidence coverage, not false precision.
+5. **Content class tagging** — official data / research-based / AI-generated / experimental are always distinguishable (see `SOURCES.md` §2).
+
+---
+
+## 2. Framework Schema (targets DB tables in Phase P2)
+
+```
+Framework (e.g., "SCA Technical Skills v0.1")
+ └── Skill            skill_id, name, category, dataset_skill_name*, onet_links
+      └── SubSkill     sub_skill_id, name, difficulty(1-4), learning_objectives[],
+                       assessment_methods[], evaluation_method, success_standard,
+                       content_class, version, status(draft|reviewed|approved)
+           └── Question (Phase P3)  → evidence (Phase P4-P6) → proficiency (Phase P6)
+```
+
+\* `dataset_skill_name` links to the existing 1,137 skills in `all_skills` (the recommender's vocabulary), solving audit conflict **C3** for this cluster.
+
+**Planned tables:** `competency_frameworks`, `framework_skills`, `sub_skills`, `learning_objectives`.
+
+---
+
+## 3. Proficiency Scale (DRAFT — experimental until calibrated)
+
+| Label | Descriptor (what the student can do) | Draft evidence rule* |
+|---|---|---|
+| **Beginner** | Performs single-step tasks with guidance; understands core vocabulary | Correct on difficulty-1 items, limited coverage |
+| **Developing** | Completes routine tasks independently in familiar contexts | Solid difficulty-1..2 across most sub-skills |
+| **Intermediate** | Combines concepts to solve standard problems; debugs own code | Difficulty-2..3 with acceptable consistency |
+| **Advanced** | Handles novel/edge cases, designs solutions, justifies trade-offs | Difficulty-3..4 + practical/coding evidence |
+| **Insufficient evidence** | — | Shown whenever coverage/confidence is below the rule's floor |
+
+\* Exact numeric cut-offs are **experimental assumptions** — to be set only after item analysis and expert review (P13). Until then the engine reports raw results + confidence and avoids hard labels where evidence is thin.
+
+---
+
+## 4. Assessment Method Catalog
+
+| Code | Method | Deterministic? | Notes |
+|---|---|---|---|
+| `mcq` | Multiple choice, exactly one correct answer | ✅ answer-key | Distractors must be plausible; no ambiguous wording |
+| `code_output` | Predict output of a code snippet | ✅ exact match | Whitespace-normalized comparison |
+| `debug` | Find/fix the bug in given code | ✅ (fixed) or rubric | Stored with an explicit fix + tests |
+| `coding` | Write code against hidden test cases | ✅ via sandbox | P5: isolated execution, no network, time/memory limits |
+| `practical` | Structured task with checklist rubric | ✅ checklist + rubric | Used where auto-grading is impossible |
+| `scenario` | Problem-solving / reasoning about trade-offs | 🔶 rubric + calibrated AI aid | AI scoring must cite rubric lines; stored with evidence |
+
+---
+
+## 5. Pilot Cluster — Python (`SK-PYTHON`)
+
+- **Category:** Programming · **Dataset skill link:** `python` (top skill: 5,246 postings)
+- **Related occupations:** via `occupation_mapping.csv` — 15-1252.00 Software Developers, 15-2051.00 Data Scientists, 15-1243.00 Database Architects, … (11 of the 30 mapped roles list Python prominently in `software_skills.csv`)
+
+| Sub-skill ID | Sub-skill | Difficulty | Learning objectives (student can…) | Primary methods | Evaluation | Success standard (draft) |
+|---|---|---|---|---|---|---|
+| `PY-01` | Variables & assignment | 1 | Declare variables; predict scope/shadowing effects; trace reassignment | `mcq`, `code_output` | Answer key | ≥70% correct across approved difficulty-1 items |
+| `PY-02` | Data types & coercion | 1 | Identify types; predict implicit conversions; choose correct type for data | `mcq`, `code_output` | Answer key | ≥70% correct; no systematic str/int confusion |
+| `PY-03` | Conditions | 1 | Trace `if/elif/else`; evaluate truthiness; avoid common comparison bugs | `code_output`, `debug` | Exact output / fixed diff | ≥70% incl. edge cases (empty, 0, None) |
+| `PY-04` | Loops | 2 | Trace `for/while`; predict iteration counts; use `range` correctly; spot infinite loops | `code_output`, `debug` | Exact output / fixed diff | ≥70% on difficulty ≤2 with nested loops included |
+| `PY-05` | Functions | 2 | Write functions with params/returns; trace call stack; explain default/mutable args | `mcq`, `coding`, `debug` | Tests + rubric | All hidden tests pass for basic signatures; explain pass-by-reference |
+| `PY-06` | OOP | 3 | Design classes; distinguish state vs behavior; apply inheritance/composition appropriately | `mcq`, `coding`, `scenario` | Tests + rubric | Hidden tests pass; correct use of `self`; justified design choice in scenario |
+| `PY-07` | Exception handling | 3 | Use `try/except/else/finally`; choose specific exceptions; avoid swallowing errors | `debug`, `coding`, `mcq` | Tests + rubric | Catches the right exception type in ≥70% items; no bare `except` in coding |
+| `PY-08` | Data structures | 3 | Select list/dict/set/tuple; trace operations & complexity; use comprehensions | `code_output`, `coding` | Exact output / tests | ≥70% incl. one complexity-reasoning item per set |
+| `PY-09` | Problem solving | 4 | Decompose a novel problem; produce a correct, readable solution; justify complexity | `coding`, `scenario` | Hidden tests + expert rubric | All functional tests + rubric score ≥ threshold set at calibration |
+
+**Item-writing rules (bind P3/P8):**
+- MCQ: one correct answer, 3–4 distractors targeting real misconceptions (e.g., mutable default argument), no "all of the above".
+- Coding: statement + input/output spec + constraints + hidden tests incl. edge cases (empty input, large n) + scoring criteria.
+- Every item stores: `skill_id`, `sub_skill_id`, `difficulty`, `learning_objective`, `source`, `validation_status`, `version`.
+- AI-generated items start at `validation_status=draft` and require human review before `approved`.
+
+---
+
+## 6. Open Questions for Review (blocking P3)
+
+1. **Cluster order:** Python first (pilot), then SQL / JavaScript / Machine Learning — agree?
+2. **Success standard:** is 70% a reasonable *draft* floor, or do you prefer 60/75? (Marked experimental either way.)
+3. **`problem solving` as a sub-skill** of Python vs a separate cross-cutting skill — current draft keeps it inside Python (PY-09).
+4. **Language of items:** English questions with Arabic UI labels (recommended for technical terms), or fully bilingual items?
+5. **Physical-security classes** (`Security Officer/Supervisor/Shift Supervisor`) — keep or exclude from the assessment scope? (See `SOURCES.md` §4.1.)
