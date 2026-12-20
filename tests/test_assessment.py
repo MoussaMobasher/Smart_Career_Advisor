@@ -11,8 +11,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.assessment import (AssessmentService, grade_code_output, grade_mcq,  # noqa: E402
-                            grade_question, normalize_whitespace)
+from src.assessment import (ADAPTIVE_MAX_ITEMS, AssessmentService,  # noqa: E402
+                            grade_code_output, grade_mcq, grade_question,
+                            normalize_whitespace)
 from src.database import Database  # noqa: E402
 from src.seed import DEFAULT_SEED, approve_all, seed  # noqa: E402
 
@@ -96,7 +97,10 @@ class TestPureGraders(unittest.TestCase):
             grade_question("scenario", {}, "x")
 
 
-class TestAssessmentService(unittest.TestCase):
+class _AssessmentBase(unittest.TestCase):
+    """Shared fixture: seeded + approved bank, one student, service handle.
+    (No test_ methods here - subclasses provide those.)"""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.path = Path(self.tmp.name) / "t.db"
@@ -120,6 +124,21 @@ class TestAssessmentService(unittest.TestCase):
         finally:
             c.close()
 
+    def _ask(self, sid):
+        return self.svc.get_next_question(sid)
+
+    def _ask_until(self, sid, qtype):
+        """Ask questions (easiest-first) until one of the wanted type appears."""
+        for _ in range(N_QUESTIONS):
+            q = self.svc.get_next_question(sid)
+            if q is None:
+                break
+            if q["question_type"] == qtype:
+                return q
+        return None
+
+
+class TestAssessmentService(_AssessmentBase):
     # ------------------------------------------------------------- start
     def test_start_session(self):
         res = self.svc.start_session(self.student_id, "SK-PYTHON")
@@ -158,9 +177,17 @@ class TestAssessmentService(unittest.TestCase):
                 svc.start_session(sid, "SK-PYTHON")
             self.assertIn("approved", str(ctx.exception))
 
-    def test_adaptive_mode_rejected_in_p4(self):
+    def test_adaptive_mode_accepted(self):
+        res = self.svc.start_session(self.student_id, "SK-PYTHON", mode="adaptive")
+        self.assertFalse(res["resumed"])
+        with self._sql() as c:
+            row = c.execute("SELECT mode FROM test_sessions WHERE id=?",
+                            (res["session_id"],)).fetchone()
+        self.assertEqual(row["mode"], "adaptive")
+
+    def test_unknown_mode_rejected(self):
         with self.assertRaises(ValueError):
-            self.svc.start_session(self.student_id, "SK-PYTHON", mode="adaptive")
+            self.svc.start_session(self.student_id, "SK-PYTHON", mode="bogus")
 
     # --------------------------------------------------------------- ask
     def test_questions_delivered_in_order_without_answers(self):
@@ -195,19 +222,6 @@ class TestAssessmentService(unittest.TestCase):
             self.svc.get_next_question(res["session_id"])
 
     # ------------------------------------------------------------ grade
-    def _ask(self, sid):
-        return self.svc.get_next_question(sid)
-
-    def _ask_until(self, sid, qtype):
-        """Ask questions (easiest-first) until one of the wanted type appears."""
-        for _ in range(N_QUESTIONS):
-            q = self.svc.get_next_question(sid)
-            if q is None:
-                break
-            if q["question_type"] == qtype:
-                return q
-        return None
-
     def test_correct_and_wrong_mcq_stored_with_evidence(self):
         sid = self.svc.start_session(self.student_id)["session_id"]
         # find an mcq among the first asked questions
@@ -373,38 +387,8 @@ class TestAssessmentService(unittest.TestCase):
         self.assertEqual(row[3], "SK-PYTHON")
 
 
-class TestCodingIntegration(unittest.TestCase):
+class TestCodingIntegration(_AssessmentBase):
     """P5: coding/debug questions through the full service path."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.path = Path(self.tmp.name) / "t.db"
-        self.db = Database(self.path)
-        seed(self.path)
-        approve_all(self.path)
-        self.svc = AssessmentService(db_path=self.path)
-        self.student_id = self.db.add_student("Sara", "sara.test@gmail.com")
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    @contextmanager
-    def _sql(self):
-        c = sqlite3.connect(self.path)
-        c.row_factory = sqlite3.Row
-        try:
-            yield c
-        finally:
-            c.close()
-
-    def _ask_until(self, sid, qtype):
-        for _ in range(N_QUESTIONS):
-            q = self.svc.get_next_question(sid)
-            if q is None:
-                break
-            if q["question_type"] == qtype:
-                return q
-        return None
 
     def test_coding_question_hides_tests_and_solution(self):
         sid = self.svc.start_session(self.student_id)["session_id"]
@@ -475,6 +459,74 @@ class TestCodingIntegration(unittest.TestCase):
         g = grade_coding(debug_q["payload"], debug_q["payload"]["starter"])
         self.assertFalse(g["is_correct"],
                          "debug item is broken: its starter already passes")
+
+
+class TestAdaptive(_AssessmentBase):
+    """P6: adaptive difficulty selection + convergence stop rules."""
+
+    def _run(self, answer_fn):
+        """Ask/answer until the engine stops. Returns (session_id, difficulties)."""
+        sid = self.svc.start_session(self.student_id, mode="adaptive")["session_id"]
+        diffs = []
+        while True:
+            q = self.svc.get_next_question(sid)
+            if q is None:
+                break
+            diffs.append(q["difficulty"])
+            self.svc.submit_answer(sid, q["question_id"], answer_fn(q))
+            self.assertLess(len(diffs), 50, "adaptive session must terminate")
+        return sid, diffs
+
+    def test_fixed_mode_still_starts_easiest(self):
+        sid = self.svc.start_session(self.student_id, mode="fixed")["session_id"]
+        self.assertEqual(self.svc.get_next_question(sid)["difficulty"], 1)
+
+    def test_adaptive_starts_mid_and_moves_with_performance(self):
+        sid = self.svc.start_session(self.student_id, mode="adaptive")["session_id"]
+        q1 = self.svc.get_next_question(sid)
+        self.assertEqual(q1["difficulty"], 2)                    # start = mid
+        self.svc.submit_answer(sid, q1["question_id"],
+                               correct_answer_for(q1))          # correct -> up
+        q2 = self.svc.get_next_question(sid)
+        self.assertEqual(q2["difficulty"], 3)
+        self.svc.submit_answer(sid, q2["question_id"],
+                               wrong_answer_for(q2))            # wrong -> down
+        q3 = self.svc.get_next_question(sid)
+        self.assertEqual(q3["difficulty"], 2)
+
+    def test_strong_student_converges_at_ceiling(self):
+        sid, diffs = self._run(correct_answer_for)
+        self.assertEqual(diffs, [2, 3, 4, 4, 4, 4])
+        report = self.svc.complete_session(sid)
+        self.assertEqual(report["mode"], "adaptive")
+        self.assertEqual(report["asked"], 6)
+        self.assertEqual(report["correct"], 6)
+
+    def test_weak_student_converges_at_floor(self):
+        sid, diffs = self._run(wrong_answer_for)
+        self.assertEqual(diffs, [2, 1, 1, 1, 1, 1])
+        report = self.svc.complete_session(sid)
+        self.assertEqual(report["asked"], 6)
+        self.assertEqual(report["correct"], 0)
+
+    def test_oscillating_performance_hits_safety_cap(self):
+        state = {"i": 0}
+
+        def alternate(q):
+            state["i"] += 1
+            return correct_answer_for(q) if state["i"] % 2 else wrong_answer_for(q)
+
+        sid, diffs = self._run(alternate)
+        self.assertEqual(len(diffs), ADAPTIVE_MAX_ITEMS)
+        report = self.svc.complete_session(sid)
+        self.assertEqual(report["asked"], ADAPTIVE_MAX_ITEMS)
+
+    def test_adaptive_never_repeats_a_question(self):
+        sid, diffs = self._run(correct_answer_for)
+        with self._sql() as c:
+            n = c.execute("SELECT COUNT(DISTINCT question_id) FROM session_questions "
+                          "WHERE session_id=?", (sid,)).fetchone()[0]
+        self.assertEqual(n, len(diffs))
 
 
 if __name__ == "__main__":

@@ -51,6 +51,16 @@ best-effort network/process blocking). The sandbox is explicitly **not** a secur
 boundary against adversarial code — see the module docstring for honest limits.
 Total: 31 items, all `draft`.
 
+**Implemented (P6):** proficiency is decided by the deterministic engine
+`src/scoring.py` (`rule_v1`, versioned via `method`): accuracy bands
+(beginner/developing/intermediate/advanced) + a difficulty cap (a claim can never
+exceed the hardest item actually attempted) + a coverage floor (a sub-skill needs
+≥2 answered items, the skill rollup needs ≥1/3 of sub-skills) + a coverage-scaled
+confidence heuristic. All numeric thresholds are **draft/experimental** pending
+item analysis (P13). Adaptive testing (`mode='adaptive'`) walks the target
+difficulty ±1 with the answer history and stops on ceiling/floor convergence or
+an item cap — rule-based, **not IRT**, stated honestly.
+
 ---
 
 ## 3. Proficiency Scale (DRAFT — experimental until calibrated)

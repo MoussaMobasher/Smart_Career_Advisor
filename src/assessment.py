@@ -27,8 +27,47 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config import DB_PATH  # noqa: E402
 from src.database import Database  # noqa: E402
 from src.sandbox import run_code  # noqa: E402
+from src.scoring import update_proficiency  # noqa: E402
 
 GRADABLE_TYPES = ("mcq", "code_output", "coding", "debug")
+
+# --------------------------------------------- adaptive testing (P6)
+# Rule-based adaptivity (NOT IRT - stated honestly in the report): the target
+# difficulty walks +1 on a correct answer and -1 on a wrong one, clamped to the
+# pool's difficulty range. The test stops when performance clearly converges at
+# the ceiling or floor, or when the item cap is reached.
+ADAPTIVE_START_DIFFICULTY = 2
+ADAPTIVE_MIN_ITEMS = 6    # never stop before this many answers
+ADAPTIVE_WINDOW = 4       # convergence is judged over the last N answers
+ADAPTIVE_MAX_ITEMS = 12   # safety cap
+
+
+def _clamp(value, lo, hi):
+    return max(lo, min(hi, value))
+
+
+def adaptive_target(correct_flags, min_d, max_d):
+    """Replay the answer history -> current target difficulty (deterministic)."""
+    target = _clamp(ADAPTIVE_START_DIFFICULTY, min_d, max_d)
+    for ok in correct_flags:
+        target = _clamp(target + (1 if ok else -1), min_d, max_d)
+    return target
+
+
+def _adaptive_should_stop(n_asked, correct_flags, min_d, max_d):
+    if n_asked >= ADAPTIVE_MAX_ITEMS:
+        return True
+    if len(correct_flags) < ADAPTIVE_MIN_ITEMS:
+        return False
+    last = correct_flags[-ADAPTIVE_WINDOW:]
+    if len(last) < ADAPTIVE_WINDOW:
+        return False
+    target = adaptive_target(correct_flags, min_d, max_d)
+    if all(last) and target == max_d:      # converged at the ceiling
+        return True
+    if not any(last) and target == min_d:  # converged at the floor
+        return True
+    return False
 
 
 # ------------------------------------------------------------- pure graders
@@ -253,12 +292,13 @@ class AssessmentService:
     def start_session(self, student_id, skill_key="SK-PYTHON", mode="fixed"):
         """Open (or resume) an in_progress session for this student+skill.
 
-        Pool = approved questions of the skill, served easiest-first
-        (difficulty ASC, question_key ASC). Adaptive selection arrives in P6.
+        fixed     -> approved pool served easiest-first (difficulty ASC)
+        adaptive  -> target-difficulty selection with a convergence stop rule
+                     (see ADAPTIVE_* constants; P6)
         Returns {"session_id", "resumed", "pool_size"}.
         """
-        if mode != "fixed":
-            raise ValueError("only mode='fixed' is available in P4 (adaptive arrives in P6)")
+        if mode not in ("fixed", "adaptive"):
+            raise ValueError("mode must be 'fixed' or 'adaptive'")
         if not self.db.get_student(student_id):
             raise ValueError("unknown student")
 
@@ -321,15 +361,31 @@ class AssessmentService:
             if sess["status"] != "in_progress":
                 raise ValueError(f"session is {sess['status']}, not in_progress")
 
-            asked = {r["question_id"] for r in c.execute(
-                "SELECT question_id FROM session_questions WHERE session_id=?",
-                (session_id,))}
+            asked_rows = [dict(r) for r in c.execute(
+                "SELECT question_id, is_correct, answered_at "
+                "FROM session_questions WHERE session_id=? ORDER BY position",
+                (session_id,))]
+            asked_ids = {r["question_id"] for r in asked_rows}
             pool = c.execute(self._pool_sql(), (sess["skill_id"],)).fetchall()
-            nxt = next((q for q in pool if q["question_id"] not in asked), None)
-            if nxt is None:
+            unasked = [q for q in pool if q["question_id"] not in asked_ids]
+            if not unasked:
                 return None
 
-            position = len(asked) + 1
+            if sess["mode"] == "adaptive":
+                min_d = min(q["difficulty"] for q in pool)
+                max_d = max(q["difficulty"] for q in pool)
+                flags = [bool(r["is_correct"]) for r in asked_rows
+                         if r["answered_at"]]
+                if _adaptive_should_stop(len(asked_rows), flags, min_d, max_d):
+                    return None
+                target = adaptive_target(flags, min_d, max_d)
+                nxt = min(unasked, key=lambda q: (abs(q["difficulty"] - target),
+                                                  q["difficulty"],
+                                                  q["question_key"]))
+            else:
+                nxt = unasked[0]   # pool pre-sorted easiest-first
+
+            position = len(asked_rows) + 1
             c.execute(
                 "INSERT INTO session_questions(session_id,question_id,position,"
                 "asked_difficulty) VALUES(?,?,?,?)",
@@ -460,6 +516,10 @@ class AssessmentService:
                 "UPDATE test_sessions SET status='completed', "
                 "completed_at=CURRENT_TIMESTAMP, final_report=? WHERE id=?",
                 (json.dumps(report, ensure_ascii=False), session_id))
+            # P6: recompute the student's proficiency profile from ALL stored
+            # evidence (deterministic rule_v1; sessions accumulate)
+            if sess["skill_id"]:
+                update_proficiency(c, sess["student_id"], sess["skill_id"])
             return report
 
     def get_report(self, session_id):
