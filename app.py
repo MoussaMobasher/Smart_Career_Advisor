@@ -3,6 +3,7 @@ import importlib
 import logging
 import os
 import sys
+from html import escape
 from pathlib import Path
 
 import pandas as pd
@@ -36,6 +37,7 @@ _reload_backend(_code_version())
 
 from src import analysis
 from src.services import CareerService, ServiceError
+from src.recommender import ModelNotReady
 from src.security import verify_password
 from src.translations import MAJORS, interest_label, t
 
@@ -46,7 +48,9 @@ st.set_page_config(page_title="Smart Career Advisor", page_icon="🎯", layout="
 # narrow-screen layouts use the same design tokens in both languages.
 _STYLE_FILE = _ROOT / "assets" / "style.css"
 if _STYLE_FILE.exists():
-    _style_tag = "<style>" + _STYLE_FILE.read_text(encoding="utf-8") + "</style>"
+    _style_revision = _STYLE_FILE.stat().st_mtime_ns
+    _style_tag = (f"<style data-ui-style='{_style_revision}'>"
+                  + _STYLE_FILE.read_text(encoding="utf-8") + "</style>")
     if hasattr(st, "html"):
         st.html(_style_tag)
     else:
@@ -56,43 +60,6 @@ try:
     APP_THEME = st.context.theme.type
 except Exception:
     APP_THEME = "light"
-if APP_THEME == "dark":
-    _dark_tokens = """
-    <style>
-    .stApp {
-      color-scheme: dark;
-      --app-bg: #171a20;
-      --surface: #1e232b;
-      --surface-subtle: #282e38;
-      --text: #edf0f5;
-      --muted: #a9b1bf;
-      --border: #3a424f;
-      --shell-border: #303742;
-      --shell-shadow: 0 18px 55px rgba(0, 0, 0, .34);
-      --card-peach: #43352e;
-      --card-mint: #263e38;
-      --card-lavender: #373149;
-      --card-sky: #263b46;
-      --card-metric: rgba(255, 255, 255, .07);
-      --pill-bg: rgba(18, 20, 24, .42);
-      --pill-text: #f4f6f9;
-      --button-bg: #e7ebf1;
-      --button-text: #171a20;
-      --button-hover-bg: #80d4f6;
-      --button-hover-text: #111;
-      --step-surface: #282e37;
-      background-color: var(--app-bg) !important;
-      background-image:
-        radial-gradient(ellipse at 16% 8%, transparent 0 155px, rgba(255,255,255,.06) 156px 157px, transparent 158px),
-        radial-gradient(ellipse at 57% 0%, transparent 0 205px, rgba(255,255,255,.045) 206px 207px, transparent 208px),
-        linear-gradient(135deg, #15181e, #20252d 55%, #171a20) !important;
-    }
-    </style>
-    """
-    if hasattr(st, "html"):
-        st.html(_dark_tokens)
-    else:
-        st.markdown(_dark_tokens, unsafe_allow_html=True)
 
 PAGES = ["home", "journey", "results", "roadmap", "admin"]
 
@@ -160,9 +127,39 @@ def save_journey_step_on_change():
         st.error(tr(str(e)))
 
 
+NAV_ICONS = {
+    "home": "home", "journey": "assignment", "results": "auto_awesome",
+    "roadmap": "route", "admin": "admin_panel_settings",
+    "register": "person_add", "skills": "psychology", "interests": "interests",
+    "plan": "route", "paths": "explore", "dashboard": "dashboard",
+}
+
+
+def render_nav_buttons(options, state_key, widget_prefix, label_func, before_change=None):
+    """Render high-contrast navigation buttons instead of themed segmented controls."""
+    selected = st.session_state.get(state_key, options[0])
+    columns = st.columns(len(options), gap="small")
+    for column, option in zip(columns, options):
+        active = option == selected
+        item_state = "active" if active else "idle"
+        with column:
+            with st.container(key=f"nav_item_{widget_prefix}_{option}_{item_state}"):
+                icon = NAV_ICONS.get(option)
+                icon_markup = f":material/{icon}:" if icon else None
+                if st.button(label_func(option), icon=icon_markup,
+                             key=f"{widget_prefix}_button_{option}",
+                             type="primary" if active else "secondary", width="stretch"):
+                    if before_change:
+                        before_change()
+                    st.session_state[state_key] = option
+                    st.rerun()
+    return selected
+
+
 # ------------------------------------------------------------ sidebar / state
 st.session_state.setdefault("student_id", None)
 st.session_state.setdefault("is_admin", False)
+st.session_state.setdefault("page", "home")
 st.session_state.setdefault("journey_step", "register")
 st.session_state.setdefault("roadmap_section", "plan")
 if st.session_state.get("pending_journey_step"):
@@ -171,34 +168,64 @@ if st.session_state.get("pending_page"):
     st.session_state.page = st.session_state.pop("pending_page")
 
 with st.container(key="topbar"):
-    brand_col, nav_col, utility_col = st.columns([1.6, 6.4, 2.2], vertical_alignment="center")
+    brand_col, nav_col, utility_col = st.columns([2.35, 6.15, 1.5], vertical_alignment="center")
     with utility_col:
         lang_label = st.selectbox("Language / اللغة", ["العربية", "English"], key="lang_choice",
                                   label_visibility="collapsed")
     lang = "ar" if lang_label == "العربية" else "en"
     with brand_col:
-        st.markdown(f"<div class='brand-mark'>🎯 <strong>{t(lang, 'app_title')}</strong></div>",
-                    unsafe_allow_html=True)
+        st.markdown(
+            f"""<div class="brand-mark">
+              <span class="brand-symbol" aria-hidden="true">
+                <svg viewBox="0 0 40 40" fill="none"><path d="M20 3.5 36.5 13v14L20 36.5 3.5 27V13L20 3.5Z" stroke="currentColor" stroke-width="1.6"/>
+                <path d="M20 10.5 29.5 16v8L20 29.5 10.5 24v-8L20 10.5Z" stroke="currentColor" stroke-width="1.6"/>
+                <circle cx="20" cy="20" r="3.2" fill="currentColor"/></svg>
+              </span>
+              <span class="brand-copy"><strong>{escape(t(lang, 'app_title'))}</strong>
+                <small>{escape(t(lang, 'brand_descriptor'))}</small></span>
+            </div>""",
+            unsafe_allow_html=True,
+        )
     with nav_col:
-        page_area = st.segmented_control(t(lang, "nav"), PAGES, default="home",
-                                         format_func=lambda p: t(lang, "p_" + p), key="page",
-                                         width="stretch", label_visibility="collapsed")
+        with st.container(key="primary_nav"):
+            page_area = render_nav_buttons(
+                PAGES, "page", "page_nav", lambda p: t(lang, "p_" + p))
+        with st.container(key="mobile_nav"):
+            with st.popover(t(lang, "nav_menu"), width="stretch"):
+                render_nav_buttons(
+                    PAGES, "page", "mobile_page_nav", lambda p: t(lang, "p_" + p))
     page = page_area
     if page_area == "journey":
+        st.caption(t(lang, "journey_progress"))
         st.progress({"register": 0.25, "skills": 0.5, "interests": 0.75}.get(
-            st.session_state.get("journey_step", "register"), 0.25), text=t(lang, "journey_progress"))
-        st.segmented_control(t(lang, "journey_steps"), ["register", "skills", "interests"],
-                             default="register",
-                             format_func=lambda k: t(lang, {"register": "step_profile", "skills": "step_skills",
-                                                       "interests": "step_interests"}[k]), key="journey_step",
-                             on_change=save_journey_step_on_change, width="stretch")
+            st.session_state.get("journey_step", "register"), 0.25))
+        with st.container(key="journey_nav"):
+            render_nav_buttons(
+                ["register", "skills", "interests"], "journey_step", "journey_nav",
+                lambda k: t(lang, {"register": "step_profile", "skills": "step_skills",
+                                   "interests": "step_interests"}[k]),
+                before_change=save_journey_step_on_change)
+        with st.container(key="mobile_journey_nav"):
+            with st.popover(t(lang, "journey_steps"), width="stretch"):
+                render_nav_buttons(
+                    ["register", "skills", "interests"], "journey_step", "mobile_journey_nav",
+                    lambda k: t(lang, {"register": "step_profile", "skills": "step_skills",
+                                       "interests": "step_interests"}[k]),
+                    before_change=save_journey_step_on_change)
         page = st.session_state.journey_step
         st.session_state.journey_last_step = page
     elif page_area == "roadmap":
-        st.segmented_control(t(lang, "roadmap_tools"), ["plan", "paths", "dashboard"], default="plan",
-                             format_func=lambda k: t(lang, {"plan": "p_plan", "paths": "p_paths",
-                                                       "dashboard": "p_dashboard"}[k]), key="roadmap_section",
-                             width="stretch")
+        with st.container(key="roadmap_nav"):
+            render_nav_buttons(
+                ["plan", "paths", "dashboard"], "roadmap_section", "roadmap_nav",
+                lambda k: t(lang, {"plan": "p_plan", "paths": "p_paths",
+                                   "dashboard": "p_dashboard"}[k]))
+        with st.container(key="mobile_roadmap_nav"):
+            with st.popover(t(lang, "roadmap_tools"), width="stretch"):
+                render_nav_buttons(
+                    ["plan", "paths", "dashboard"], "roadmap_section", "mobile_roadmap_nav",
+                    lambda k: t(lang, {"plan": "p_plan", "paths": "p_paths",
+                                       "dashboard": "p_dashboard"}[k]))
         page = st.session_state.roadmap_section
     user_col, logout_col = st.columns([5, 1])
     if st.session_state.student_id:
@@ -247,6 +274,75 @@ def current_student():
 def demo_banner():
     if svc.model_ready and svc.bundle.get("data_source") == "demo":
         st.warning(tr("demo_warning"))
+
+
+def show_career_details(rec):
+    """Show the selected engine recommendation with its real supporting data."""
+    @st.dialog(tr("career_details_title"))
+    def _details():
+        st.subheader(rec["job_title"])
+        score_col, coverage_col, probability_col = st.columns(3)
+        score_col.metric(tr("score"), f"{rec['score']:.1f}%")
+        coverage_col.metric(tr("coverage"), f"{rec['coverage']:.1f}%")
+        probability_col.metric(tr("model_probability"), f"{rec['model_prob']:.1f}%")
+        st.write(f"**{tr('interest_match')}:** " + (
+            "-" if rec.get("interest_fit") is None else f"{rec['interest_fit']:.1f}%"))
+        postings = svc.bundle.get("job_counts", {}).get(rec["job_title"])
+        if postings is not None:
+            st.write(f"**{tr('job_postings')}:** {postings:,}")
+
+        matched = sorted(rec.get("matched", []), key=lambda item: -item["importance"])
+        if matched:
+            st.subheader(tr("matched"))
+            for item in matched:
+                st.write(f"• {item['skill']} · {tr('level')} {item['level']}/5 · "
+                         f"{tr('importance')}: {item['importance'] * 100:.0f}%")
+
+        weak = rec.get("weak", [])
+        if weak:
+            st.subheader(tr("weak"))
+            for item in weak:
+                st.write(f"• {item['skill']} · {tr('level')} {item['level']}/5")
+
+        missing = sorted(rec.get("missing", []), key=lambda item: -item["importance"])
+        st.subheader(tr("missing"))
+        if missing:
+            for item in missing:
+                st.write(f"• {item['skill']} · {tr('importance')}: "
+                         f"{item['importance'] * 100:.0f}%")
+        else:
+            st.success(tr("no_missing"))
+
+        profile = svc.bundle.get("profiles", {}).get(rec["job_title"], {})
+        if profile:
+            st.subheader(tr("required_skills"))
+            st.write(", ".join(sorted(profile, key=lambda skill: -profile[skill])))
+
+    _details()
+
+
+def show_path_profile(title, profile, postings, recommendation=None):
+    """Open real role requirements, adding fit and gaps only for a saved profile."""
+    @st.dialog(tr("career_details_title"))
+    def _details():
+        st.subheader(title)
+        st.caption(f"{tr('postings')}: {postings:,}")
+        if recommendation:
+            score_col, coverage_col = st.columns(2)
+            score_col.metric(tr("score"), f"{recommendation['score']:.1f}%")
+            coverage_col.metric(tr("coverage"), f"{recommendation['coverage']:.1f}%")
+            st.subheader(tr("matched"))
+            matched = recommendation.get("matched", [])
+            st.write(", ".join(item["skill"] for item in matched) or "—")
+            st.subheader(tr("missing"))
+            missing = recommendation.get("missing", [])
+            st.write(", ".join(item["skill"] for item in missing) or tr("no_missing"))
+        st.subheader(tr("required_skills"))
+        required = sorted(profile, key=lambda skill: -profile[skill])
+        for skill in required:
+            st.write(f"• {skill} · {tr('importance')}: {profile[skill] * 100:.0f}%")
+
+    _details()
 
 
 def score_chart(recs):
@@ -307,54 +403,302 @@ if not svc.model_ready:
 
 # ---------------------------------------------------------------------- home
 if page == "home":
-    with st.container(key="home_hero"):
-        st.title("🎯 " + tr("app_title"))
-        st.write(tr("tagline"))
-        demo_banner()
-
-        # Call-to-action: goes to skills if the student is signed in, otherwise to sign-up
-        signed_in = bool(st.session_state.student_id and svc.db.get_student(st.session_state.student_id))
-        st.button(tr("cta_continue") if signed_in else tr("cta_start"), type="primary",
-                  on_click=go_to, args=("skills" if signed_in else "register",), key="cta_button")
-        st.caption(tr("cta_hint"))
-
-    with st.container(key="home_steps_grid"):
-        st.subheader(tr("home_steps"))
-        cols = st.columns(5)
-        for c, k in zip(cols, ["step1", "step2", "step3", "step4", "step5"]):
-            with c.container(border=True):
-                st.write(tr(k))
-
-    # System overview: every number comes from the database / trained model / data report
     ov = svc.overview()
-    st.subheader(tr("home_stats"))
-    r1 = st.columns(4)
-    r1[0].metric(tr("stat_jobs"), f"{ov['jobs']:,}")
-    r1[1].metric(tr("stat_skills"), f"{ov['skills']:,}")
-    r1[2].metric(tr("stat_postings"), "-" if ov["postings"] is None else f"{ov['postings']:,}")
-    r1[3].metric(tr("stat_students"), f"{ov['students']:,}")
-    r2 = st.columns(3)
-    r2[0].metric(tr("stat_model"), ov["best_model"])
-    acc_value = f"{ov['best_accuracy'] * 100:.1f}%"
-    f1_value = f"{ov['best_f1'] * 100:.1f}%"
-    if ov["evaluation_available"]:
-        acc_value += f" ± {ov['best_accuracy_std'] * 100:.1f}%"
-        f1_value += f" ± {ov['best_f1_std'] * 100:.1f}%"
-    r2[1].metric(tr("best_accuracy"), acc_value)
-    r2[2].metric(tr("best_f1"), f1_value)
-    st.caption(f"{tr('eval_note')} {ov['evaluation_method']}" if ov["evaluation_available"] else tr("eval_missing"))
+    job_counts = svc.bundle.get("job_counts", {})
+    top_roles = sorted(job_counts.items(), key=lambda item: item[1], reverse=True)[:3]
+    role_rows = "".join(
+        f"""<div class="signal-role"><span class="signal-rank">0{index}</span>
+          <strong>{escape(str(title))}</strong><span class="signal-postings">{int(count):,}</span></div>"""
+        for index, (title, count) in enumerate(top_roles, start=1)
+    ) or f'<div class="signal-empty">{escape(tr("no_career_signals"))}</div>'
+    accuracy_pct = max(0.0, min(100.0, float(ov["best_accuracy"]) * 100))
+    f1_pct = max(0.0, min(100.0, float(ov["best_f1"]) * 100))
+    data_source = escape(str(ov.get("data_source") or "—")).upper()
+    top_job_records = f"{int(top_roles[0][1]):,}" if top_roles else "—"
 
-    with st.expander(tr("model_comparison"), expanded=True):
-        mdf = pd.DataFrame(ov["metrics"])
-        chart_df = mdf.melt(id_vars="model", value_vars=["accuracy", "f1_macro"],
-                            var_name="metric", value_name="value")
-        chart_df["value"] = chart_df["value"] * 100
-        chart_df["metric"] = chart_df["metric"].map({"accuracy": tr("best_accuracy"), "f1_macro": tr("best_f1")})
-        fig = px.bar(chart_df, x="model", y="value", color="metric", barmode="group", range_y=[0, 100])
-        fig.update_layout(xaxis_title=None, yaxis_title="%", legend_title=None)
-        st.plotly_chart(fig, use_container_width=True)
-        st.caption(f"{tr('selected_by')}  |  {tr('trained_at')}: {ov['trained_at']}  |  "
-                   f"{tr('data_source')}: {ov['data_source']}")
+    with st.container(key="home_hero"):
+        signed_in = bool(st.session_state.student_id and svc.db.get_student(st.session_state.student_id))
+        hero_copy, hero_visual = st.columns([1.03, .97], vertical_alignment="center")
+        with hero_copy:
+            st.markdown(
+                f'<div class="hero-kicker"><span class="hero-kicker-mark">✦</span>{escape(tr("hero_kicker"))}</div>',
+                unsafe_allow_html=True,
+            )
+            st.markdown(f'<h1 class="hero-title">{escape(tr("hero_title"))}</h1>',
+                        unsafe_allow_html=True)
+            st.markdown(f'<p class="hero-description">{escape(tr("tagline"))}</p>',
+                        unsafe_allow_html=True)
+            demo_banner()
+            primary_col, secondary_col = st.columns([1.05, .95], vertical_alignment="center")
+            with primary_col:
+                st.button(
+                    tr("cta_continue") if signed_in else tr("cta_start"),
+                    type="primary", icon=":material/arrow_forward:",
+                    on_click=go_to, args=("skills" if signed_in else "register",),
+                    key="cta_button", width="stretch",
+                )
+            with secondary_col:
+                st.button(
+                    tr("hero_secondary"), icon=":material/explore:",
+                    on_click=go_to, args=("paths",), key="home_explore_button",
+                    width="stretch",
+                )
+            st.markdown(
+                f'<div class="hero-footnote"><span class="footnote-spark">✳</span>{escape(tr("cta_hint"))}</div>',
+                unsafe_allow_html=True,
+            )
+
+        with hero_visual:
+            st.markdown(
+                f"""<section class="intelligence-visual" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+                  <div class="visual-orbit orbit-a"></div><div class="visual-orbit orbit-b"></div>
+                  <div class="visual-topline"><span class="visual-status"><i></i>{escape(tr('hero_panel_label'))}</span>
+                    <span class="visual-source">{data_source}</span></div>
+                  <div class="visual-core">
+                    <span class="visual-core-icon"><svg viewBox="0 0 44 44" fill="none" aria-hidden="true">
+                      <path d="M22 4 38 13v18L22 40 6 31V13L22 4Z" stroke="currentColor" stroke-width="1.5"/>
+                      <path d="M22 12 31 17v10l-9 5-9-5V17l9-5Z" stroke="currentColor" stroke-width="1.5"/>
+                      <circle cx="22" cy="22" r="3" fill="currentColor"/></svg></span>
+                    <span class="visual-core-copy"><small>{escape(tr('hero_panel_title'))}</small>
+                      <strong>{escape(str(top_roles[0][0])) if top_roles else '—'}</strong>
+                      <span>{top_job_records} {escape(tr('hero_panel_records'))}</span></span>
+                    <span class="visual-accuracy" style="--score:{accuracy_pct:.1f}%"><strong>{accuracy_pct:.0f}</strong><small>%</small></span>
+                  </div>
+                  <div class="signal-list">{role_rows}</div>
+                  <div class="visual-bottomline"><span class="visual-bottom-label">{escape(tr('hero_panel_model'))}</span>
+                    <strong>{escape(str(ov['best_model']))}</strong><span class="visual-model-score">{escape(tr('hero_panel_accuracy'))} · {accuracy_pct:.1f}%</span></div>
+                  <div class="visual-glow"></div>
+                </section>""",
+                unsafe_allow_html=True,
+            )
+
+    stat_icons = {
+        "careers": '<svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="7" width="17" height="13" rx="2"/><path d="M8.5 7V4.5h7V7M3.5 12h17M10 12v2h4v-2"/></svg>',
+        "skills": '<svg viewBox="0 0 24 24" fill="none"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg>',
+        "postings": '<svg viewBox="0 0 24 24" fill="none"><path d="M4 19.5h16M6.5 16V11m5 5V5m5 11V8"/><circle cx="6.5" cy="8" r="1.2"/><circle cx="11.5" cy="3" r="1.2"/><circle cx="16.5" cy="6" r="1.2"/></svg>',
+        "students": '<svg viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="3"/><path d="M3.5 20v-1.5A5.5 5.5 0 0 1 9 13h1.2M16 13.5a3 3 0 1 0 0-6M14.5 14.5h1a5 5 0 0 1 5 5V20"/></svg>',
+    }
+    stat_values = [
+        ("careers", tr("stat_jobs"), f"{ov['jobs']:,}"),
+        ("skills", tr("stat_skills"), f"{ov['skills']:,}"),
+        ("postings", tr("stat_postings"), "—" if ov["postings"] is None else f"{ov['postings']:,}"),
+        ("students", tr("stat_students"), f"{ov['students']:,}"),
+    ]
+    count_cards = "".join(
+        f"""<article class="data-stat"><div class="data-stat-head"><span class="data-stat-icon">{stat_icons[icon]}</span>
+          <span class="data-stat-source">{escape(tr('stats_data_source'))}</span></div>
+          <strong class="data-stat-value">{escape(value)}</strong><span class="data-stat-label">{escape(label)}</span></article>"""
+        for icon, label, value in stat_values
+    )
+    model_cards = f"""<article class="quality-stat quality-accuracy"><div class="quality-icon">✦</div>
+      <div class="quality-main"><span class="quality-label">{escape(tr('best_accuracy'))}</span>
+        <strong class="quality-value">{accuracy_pct:.1f}<small>%</small></strong>
+        <span class="quality-foot">{escape(str(ov['best_model']))}</span></div>
+      <span class="quality-ring" style="--score:{accuracy_pct:.1f}%"><span>{accuracy_pct:.0f}<small>%</small></span></span>
+      <div class="quality-track"><i style="width:{accuracy_pct:.1f}%"></i></div></article>
+      <article class="quality-stat quality-f1"><div class="quality-icon">⌁</div>
+      <div class="quality-main"><span class="quality-label">{escape(tr('best_f1'))}</span>
+        <strong class="quality-value">{f1_pct:.1f}<small>%</small></strong>
+        <span class="quality-foot">{escape(tr('stats_model_source'))}</span></div>
+      <span class="quality-ring f1-ring" style="--score:{f1_pct:.1f}%"><span>{f1_pct:.0f}<small>%</small></span></span>
+      <div class="quality-track"><i style="width:{f1_pct:.1f}%"></i></div></article>"""
+    with st.container(key="home_overview"):
+        st.markdown(
+            f"""<section class="overview-section"><header class="section-heading-row">
+              <div><span class="section-kicker">{escape(tr('stats_kicker'))}</span>
+                <h2>{escape(tr('home_stats'))}</h2></div>
+              <p>{escape(tr('stats_note'))}</p></header>
+              <div class="overview-grid">{count_cards}{model_cards}</div>
+            </section>""",
+            unsafe_allow_html=True,
+        )
+
+    step_items = "".join(
+        f"""<li class="process-step"><span class="process-number">0{index}</span>
+          <div class="process-copy"><h3>{escape(tr('step' + str(index)))}</h3>
+            <p>{escape(tr('step' + str(index) + '_desc'))}</p></div></li>"""
+        for index in range(1, 6)
+    )
+    with st.container(key="home_steps_grid"):
+        st.markdown(
+            f"""<section class="process-section" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+              <header class="section-heading-row"><div><span class="section-kicker">{escape(tr('steps_kicker'))}</span>
+                <h2>{escape(tr('home_steps'))}</h2></div><p>{escape(tr('steps_note'))}</p></header>
+              <ol class="process-timeline">{step_items}</ol></section>""",
+            unsafe_allow_html=True,
+        )
+
+    # A signed-in visitor sees recommendations from their real profile. The
+    # public preview instead shows dataset roles and labels them as such.
+    home_student_id = st.session_state.student_id
+    home_student = svc.db.get_student(home_student_id) if home_student_id else None
+    home_skills = svc.db.get_student_skills(home_student_id) if home_student else {}
+    home_interests = svc.db.get_student_interests(home_student_id) if home_student else []
+    home_recommendations = []
+    if home_student and home_skills:
+        try:
+            home_recommendations = svc.recommender.recommend(
+                home_skills, home_interests, home_student.get("major") or "", top_n=3)
+        except (ModelNotReady, ValueError):
+            home_recommendations = []
+
+    career_preview_cards = []
+    if home_recommendations:
+        for rank, recommendation in enumerate(home_recommendations, start=1):
+            title = recommendation["job_title"]
+            matched = sorted(recommendation.get("matched", []),
+                             key=lambda item: -item.get("importance", 0))[:3]
+            skills_text = " · ".join(escape(item["skill"]) for item in matched) or "—"
+            fit = max(0.0, min(100.0, float(recommendation["score"])))
+            career_preview_cards.append(
+                f"""<article class="landing-career-card landing-career-personal">
+                  <div class="landing-career-index">0{rank}</div>
+                  <div class="landing-career-main"><span>{escape(tr('career_preview_fit'))}</span>
+                    <h3>{escape(title)}</h3><div class="landing-career-skills">{skills_text}</div></div>
+                  <div class="landing-career-fit"><strong>{fit:.0f}%</strong><i><b style="width:{fit:.1f}%"></b></i></div>
+                </article>""")
+        career_source_label = tr("career_preview_personal")
+    else:
+        for rank, (title, count) in enumerate(top_roles[:3], start=1):
+            profile = svc.bundle.get("profiles", {}).get(title, {})
+            leading_skills = sorted(profile, key=lambda skill: -profile[skill])[:3]
+            skills_text = " · ".join(escape(skill) for skill in leading_skills) or "—"
+            career_preview_cards.append(
+                f"""<article class="landing-career-card">
+                  <div class="landing-career-index">0{rank}</div>
+                  <div class="landing-career-main"><span>{escape(tr('career_preview_records'))}</span>
+                    <h3>{escape(str(title))}</h3><div class="landing-career-skills">{skills_text}</div></div>
+                  <div class="landing-career-count"><strong>{int(count):,}</strong><small>{escape(tr('career_preview_records'))}</small></div>
+                </article>""")
+        career_source_label = tr("career_preview_dataset")
+    career_preview_html = "".join(career_preview_cards) or (
+        f'<div class="landing-empty">{escape(tr("career_preview_empty"))}</div>')
+    with st.container(key="home_career_preview"):
+        st.markdown(
+            f"""<section class="landing-career-section" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+              <div class="landing-section-intro"><span class="section-kicker">{escape(tr('career_preview_kicker'))}</span>
+                <h2>{escape(tr('career_preview_title'))}</h2><p>{escape(tr('career_preview_description'))}</p></div>
+              <div class="landing-career-board"><div class="landing-career-board-head">
+                <span class="board-pulse"></span><strong>{escape(career_source_label)}</strong>
+                <span>{len(home_recommendations) if home_recommendations else len(top_roles)} / {len(svc.bundle.get('profiles', {}))}</span>
+              </div>{career_preview_html}</div></section>""",
+            unsafe_allow_html=True,
+        )
+        st.button(tr("career_preview_open"), on_click=go_to, args=("paths",),
+                  key="home_career_preview_open", icon=":material/arrow_outward:")
+
+    feature_items = [
+        ("01", tr("feature_match_title"), tr("feature_match_body"), "↗"),
+        ("02", tr("feature_gap_title"), tr("feature_gap_body"), "⌁"),
+        ("03", tr("feature_plan_title"), tr("feature_plan_body"), "✳"),
+    ]
+    feature_rows = "".join(
+        f"""<article class="platform-feature"><span class="feature-order">{number}</span>
+          <div><h3>{escape(title)}</h3><p>{escape(description)}</p></div>
+          <span class="feature-arrow" aria-hidden="true">{symbol}</span></article>"""
+        for number, title, description, symbol in feature_items
+    )
+    with st.container(key="home_features"):
+        st.markdown(
+            f"""<section class="platform-features" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+              <div class="feature-editorial"><span class="section-kicker">{escape(tr('feature_kicker'))}</span>
+                <h2>{escape(tr('feature_title'))}</h2><p>{escape(tr('feature_note'))}</p>
+                <div class="feature-live-signal"><span class="signal-pulse"></span>
+                  <span><small>{escape(tr('stats_data_source'))}</small><strong>{len(svc.bundle.get('profiles', {}))} {escape(tr('stat_jobs'))} · {len(svc.bundle.get('all_skills', [])):,} {escape(tr('stat_skills'))}</strong></span>
+                </div></div><div class="feature-list">{feature_rows}</div></section>""",
+            unsafe_allow_html=True,
+        )
+
+    assessment_saved_count = len(home_skills)
+    with st.container(key="home_assessment_intro"):
+        st.markdown(
+            f"""<section class="assessment-intro" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+              <div class="assessment-intro-orb"><div class="assessment-orbit orbit-one"></div>
+                <div class="assessment-orbit orbit-two"></div><div class="assessment-orbit-core">✦</div>
+                <span class="assessment-orbit-chip chip-one">SKILLS</span><span class="assessment-orbit-chip chip-two">MATCH</span>
+              </div><div class="assessment-intro-copy"><span class="section-kicker">{escape(tr('assessment_intro_kicker'))}</span>
+                <h2>{escape(tr('assessment_intro_title'))}</h2><p>{escape(tr('assessment_intro_body'))}</p>
+                <span class="assessment-dataset-count"><strong>{len(svc.bundle.get('all_skills', [])):,}</strong> {escape(tr('assessment_intro_count'))}</span>
+              </div></section>""",
+            unsafe_allow_html=True,
+        )
+        st.button(tr("assessment_intro_action"), on_click=go_to,
+                  args=("skills" if home_student else "register",), key="home_assessment_action",
+                  icon=":material/arrow_forward:")
+
+    roadmap_rec = home_recommendations[0] if home_recommendations else None
+    roadmap_rows = []
+    roadmap_completion = 0
+    roadmap_total = 0
+    if roadmap_rec:
+        roadmap_skills = [item["skill"] for phase in roadmap_rec.get("plan", []) for item in phase]
+        completed_skills = set(svc.db.get_learning_progress(home_student_id))
+        roadmap_total = len(roadmap_skills)
+        roadmap_completion = sum(skill in completed_skills for skill in roadmap_skills)
+        for skill in roadmap_skills[:4]:
+            is_complete = skill in completed_skills
+            roadmap_rows.append(
+                f"<li class={'completed' if is_complete else ''}><span>{'✓' if is_complete else '○'}</span>{escape(skill)}</li>")
+    roadmap_rows_html = "".join(roadmap_rows)
+    roadmap_preview_content = (
+        f"""<div class="roadmap-preview-live"><div class="roadmap-preview-target">
+          <span>{escape(tr('dashboard_top_match'))}</span><strong>{escape(roadmap_rec['job_title'])}</strong>
+          <small>{roadmap_rec['score']:.0f}% {escape(tr('career_preview_fit'))}</small></div>
+          <ol>{roadmap_rows_html}</ol><div class="roadmap-preview-progress"><span>{escape(tr('roadmap_preview_progress'))}</span>
+          <strong>{roadmap_completion} / {roadmap_total}</strong><i><b style="width:{(roadmap_completion / roadmap_total * 100) if roadmap_total else 0:.1f}%"></b></i></div></div>"""
+        if roadmap_rec else f'<div class="roadmap-preview-empty"><span>✳</span><p>{escape(tr("roadmap_preview_empty"))}</p></div>')
+    with st.container(key="home_roadmap_preview"):
+        st.markdown(
+            f"""<section class="roadmap-preview" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+              <div class="roadmap-preview-copy"><span class="section-kicker">{escape(tr('roadmap_preview_kicker'))}</span>
+                <h2>{escape(tr('roadmap_preview_title'))}</h2><p>{escape(tr('roadmap_preview_body'))}</p>
+              </div><div class="roadmap-preview-visual">{roadmap_preview_content}</div></section>""",
+            unsafe_allow_html=True,
+        )
+        st.button(tr("roadmap_preview_action") if home_student else tr("cta_start"),
+                  on_click=go_to, args=("plan" if home_student else "register",),
+                  key="home_roadmap_action", icon=":material/route:")
+
+    faq_items = [(tr(f"faq_q{index}"), tr(f"faq_a{index}")) for index in range(1, 5)]
+    with st.container(key="home_faq"):
+        st.markdown(
+            f"""<section class="faq-heading" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+              <span class="section-kicker">{escape(tr('faq_kicker'))}</span><h2>{escape(tr('faq_title'))}</h2></section>""",
+            unsafe_allow_html=True,
+        )
+        faq_left, faq_right = st.columns(2, gap="large")
+        for index, (question, answer) in enumerate(faq_items):
+            with (faq_left if index % 2 == 0 else faq_right):
+                with st.expander(question):
+                    st.write(answer)
+
+    with st.container(key="model_analytics"):
+        eval_note = f"{tr('eval_note')} {ov['evaluation_method']}" if ov["evaluation_available"] else tr("eval_missing")
+        st.caption(eval_note)
+        with st.expander(tr("model_comparison"), expanded=False):
+            mdf = pd.DataFrame(ov["metrics"])
+            chart_df = mdf.melt(id_vars="model", value_vars=["accuracy", "f1_macro"],
+                                var_name="metric", value_name="value")
+            chart_df["value"] = chart_df["value"] * 100
+            chart_df["metric"] = chart_df["metric"].map({"accuracy": tr("best_accuracy"), "f1_macro": tr("best_f1")})
+            fig = px.bar(chart_df, x="model", y="value", color="metric", barmode="group", range_y=[0, 100])
+            fig.update_layout(xaxis_title=None, yaxis_title="%", legend_title=None)
+            st.plotly_chart(fig, width="stretch")
+            st.caption(f"{tr('selected_by')}  |  {tr('trained_at')}: {ov['trained_at']}  |  "
+                       f"{tr('data_source')}: {ov['data_source']}")
+
+    with st.container(key="home_footer"):
+        st.markdown(
+            f"""<footer class="product-footer" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+              <div class="footer-brand"><span class="footer-brand-symbol">✦</span>
+                <div><strong>{escape(t(lang, 'app_title'))}</strong><span>{escape(tr('footer_line'))}</span></div></div>
+              <small>{escape(tr('footer_rights'))}</small></footer>""",
+            unsafe_allow_html=True,
+        )
+        footer_cta, footer_space = st.columns([1, 5])
+        footer_cta.button(tr("cta_continue") if home_student else tr("cta_start"), on_click=go_to,
+                          args=("skills" if home_student else "register",),
+                          key="home_footer_cta", type="primary")
 
 elif page == "register":
     st.header(tr("p_register"))
@@ -407,91 +751,124 @@ elif page == "register":
 
 # -------------------------------------------------------------------- skills
 elif page == "skills":
-    st.header(tr("p_skills"))
     sid = current_student()
     if sid:
         saved = svc.db.get_student_skills(sid)
         student = svc.db.get_student(sid)
-        major_terms = {part.lower() for part in (student.get("major") or "").replace("/", " ").split()
-                       if len(part) > 2 and part.lower() not in {"science", "engineering", "studies"}}
-        matching_jobs = [job for job in svc.bundle["profiles"]
-                         if any(term in job.lower() for term in major_terms)]
-        demand = {}
-        for job in matching_jobs:
-            for skill, share in svc.bundle["profiles"][job].items():
-                demand[skill] = demand.get(skill, 0) + share * svc.bundle["job_counts"].get(job, 0)
-        if not demand:
-            demand = svc.bundle.get("skill_counts", {})
-        ordered = sorted(svc.bundle["all_skills"], key=lambda k: (-demand.get(k, 0), k))
-        popular = ordered[:12]
-        query = st.text_input(tr("search_skills"), key=f"skills_search_{sid}").strip().lower()
-        popular_state_key = f"skills_{sid}_popular"
-        popular_selected = st.session_state.get(popular_state_key, [s for s in popular if s in saved])
-        popular_visible = [s for s in popular if query in s.lower() or s in popular_selected]
-        popular_chosen = st.multiselect(
-            tr("popular_skills"), popular_visible, key=f"skills_{sid}_popular",
-            default=[s for s in popular_visible if s in saved])
-        grouped = {}
-        for skill in ordered:
-            selected_in_group = st.session_state.get(f"skills_{sid}_{_skill_group(skill)}", [])
-            if skill not in popular and (query in skill.lower() or skill in selected_in_group):
-                grouped.setdefault(_skill_group(skill), []).append(skill)
-        group_keys = ["programming", "data", "cloud", "web", "security", "design", "testing", "soft_skills", "other"]
-        selections = [popular_chosen]
-        for group in group_keys:
-            skills_in_group = grouped.get(group, [])
-            if not skills_in_group:
-                continue
-            with st.expander(tr("skill_group_" + group), expanded=bool(query)):
-                selections.append(st.multiselect(
-                    tr("choose_skills"), skills_in_group, key=f"skills_{sid}_{group}",
-                    default=[s for s in skills_in_group if s in saved]))
-        all_chosen = list(dict.fromkeys(skill for selection in selections for skill in selection))
-        levels = {}
-        if all_chosen:
-            st.caption(tr("rate_levels"))
-            st.caption(tr("level_dots_help"))
-            for skill in all_chosen:
-                levels[skill] = st.radio(skill, [1, 2, 3, 4, 5], index=int(saved.get(skill, 3)) - 1,
-                                         format_func=lambda value: f"● {value}", horizontal=True,
-                                         key=f"lvl_{sid}_{skill}", help=tr("level_dots_help"))
-        if st.button(tr("save"), key=f"save_skills_{sid}"):
-            try:
-                svc.save_skills(sid, levels)
-                st.success(tr("skills_saved"))
-                st.session_state.pending_journey_step = "interests"
-                st.rerun()
-            except ServiceError as e:
-                show_error(e)
-            except Exception:  # noqa: BLE001
-                logging.getLogger(__name__).exception("Skill assessment failed")
-                st.error(tr("unexpected_error"))
+        with st.container(key="skill_assessment_intro"):
+            st.markdown(
+                f"""<section class="skill-assessment-banner" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+                  <div><span>{escape(tr('assessment_intro_kicker'))}</span>
+                    <h1>{escape(tr('assessment_intro_title_page'))}</h1>
+                    <p>{escape(tr('assessment_intro_page_body'))}</p></div>
+                  <div class="skill-assessment-count"><strong>{len(saved):,}</strong>
+                    <span>{escape(tr('assessment_selected_count'))}</span></div></section>""",
+                unsafe_allow_html=True,
+            )
+        with st.container(key="skill_assessment"):
+            st.subheader(tr("choose_skills"))
+            st.caption(f"{len(svc.bundle['all_skills']):,} {tr('assessment_intro_count')}")
+            major_terms = {part.lower() for part in (student.get("major") or "").replace("/", " ").split()
+                           if len(part) > 2 and part.lower() not in {"science", "engineering", "studies"}}
+            matching_jobs = [job for job in svc.bundle["profiles"]
+                             if any(term in job.lower() for term in major_terms)]
+            demand = {}
+            for job in matching_jobs:
+                for skill, share in svc.bundle["profiles"][job].items():
+                    demand[skill] = demand.get(skill, 0) + share * svc.bundle["job_counts"].get(job, 0)
+            if not demand:
+                demand = svc.bundle.get("skill_counts", {})
+            ordered = sorted(svc.bundle["all_skills"], key=lambda k: (-demand.get(k, 0), k))
+            popular = ordered[:12]
+            query = st.text_input(tr("search_skills"), key=f"skills_search_{sid}").strip().lower()
+            popular_state_key = f"skills_{sid}_popular"
+            popular_selected = st.session_state.get(popular_state_key, [s for s in popular if s in saved])
+            popular_visible = [s for s in popular if query in s.lower() or s in popular_selected]
+            popular_chosen = st.multiselect(
+                tr("popular_skills"), popular_visible, key=f"skills_{sid}_popular",
+                default=[s for s in popular_visible if s in saved], placeholder=tr("choose_placeholder"))
+            grouped = {}
+            for skill in ordered:
+                selected_in_group = st.session_state.get(f"skills_{sid}_{_skill_group(skill)}", [])
+                if skill not in popular and (query in skill.lower() or skill in selected_in_group):
+                    grouped.setdefault(_skill_group(skill), []).append(skill)
+            group_keys = ["programming", "data", "cloud", "web", "security", "design", "testing", "soft_skills", "other"]
+            selections = [popular_chosen]
+            for group in group_keys:
+                skills_in_group = grouped.get(group, [])
+                if not skills_in_group:
+                    continue
+                with st.expander(tr("skill_group_" + group), expanded=bool(query)):
+                    selections.append(st.multiselect(
+                        tr("choose_skills"), skills_in_group, key=f"skills_{sid}_{group}",
+                        default=[s for s in skills_in_group if s in saved], placeholder=tr("choose_placeholder")))
+            all_chosen = list(dict.fromkeys(skill for selection in selections for skill in selection))
+            levels = {}
+            if all_chosen:
+                st.markdown(f'<div class="assessment-rating-heading"><h2>{escape(tr("rate_levels"))}</h2><span>{len(all_chosen)} {escape(tr("assessment_selected_count"))}</span></div>',
+                            unsafe_allow_html=True)
+                st.caption(tr("level_dots_help"))
+                for skill in all_chosen:
+                    levels[skill] = st.radio(skill, [1, 2, 3, 4, 5], index=int(saved.get(skill, 3)) - 1,
+                                             format_func=lambda value: f"{value} ●", horizontal=True,
+                                             key=f"lvl_{sid}_{skill}", help=tr("level_dots_help"))
+            if st.button(tr("save"), key=f"save_skills_{sid}", type="primary",
+                         icon=":material/save:"):
+                try:
+                    svc.save_skills(sid, levels)
+                    st.success(tr("skills_saved"))
+                    st.session_state.pending_journey_step = "interests"
+                    st.rerun()
+                except ServiceError as e:
+                    show_error(e)
+                except Exception:  # noqa: BLE001
+                    logging.getLogger(__name__).exception("Skill assessment failed")
+                    st.error(tr("unexpected_error"))
 
 # ----------------------------------------------------------------- interests
 elif page == "interests":
-    st.header(tr("p_interests"))
     sid = current_student()
     if sid:
         saved = svc.db.get_student_interests(sid)
         # Hide categories that are not represented by the current dataset.
         keys = svc.recommender.supported_interests()
-        chosen = st.multiselect(tr("choose_interests"), keys, default=[k for k in saved if k in keys],
-                                format_func=lambda k: interest_label(k, lang), key=f"interest_{sid}")
-        if st.button(tr("save"), key=f"save_interests_{sid}"):
-            try:
-                svc.save_interests(sid, chosen)
-                st.success(tr("interests_saved"))
-                with st.spinner("..."):
-                    svc.run_assessment(sid)
-                st.session_state.pending_page = "results"
-                st.rerun()
-            except ServiceError as e:
-                show_error(e)
+        with st.container(key="interest_assessment_intro"):
+            st.markdown(
+                f"""<section class="skill-assessment-banner" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+                  <div><span>{escape(tr('assessment_intro_kicker'))}</span>
+                    <h1>{escape(tr('interest_intro_title'))}</h1>
+                    <p>{escape(tr('interest_intro_body'))}</p></div>
+                  <div class="skill-assessment-count"><strong>{len(keys):,}</strong>
+                    <span>{escape(tr('interest_supported_count'))}</span></div></section>""",
+                unsafe_allow_html=True,
+            )
+        with st.container(key="interest_assessment"):
+            st.subheader(tr("choose_interests"))
+            chosen = st.multiselect(
+                tr("choose_interests"), keys, default=[k for k in saved if k in keys],
+                format_func=lambda k: interest_label(k, lang), key=f"interest_{sid}",
+                placeholder=tr("choose_placeholder"))
+            if st.button(tr("save"), key=f"save_interests_{sid}", type="primary",
+                         icon=":material/auto_awesome:"):
+                try:
+                    svc.save_interests(sid, chosen)
+                    st.success(tr("interests_saved"))
+                    with st.spinner("..."):
+                        svc.run_assessment(sid)
+                    st.session_state.pending_page = "results"
+                    st.rerun()
+                except ServiceError as e:
+                    show_error(e)
 
 # ------------------------------------------------------------------- results
 elif page == "results":
-    st.header(tr("p_results"))
     demo_banner()
+    st.markdown(
+        f"""<section class="results-page-hero" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+          <span class="section-kicker">{escape(tr('results_eyebrow'))}</span>
+          <h1>{escape(tr('results_title'))}</h1><p>{escape(tr('results_description'))}</p></section>""",
+        unsafe_allow_html=True,
+    )
     sid = current_student()
     if sid:
         if st.button(tr("run"), type="primary", key=f"run_assessment_{sid}"):
@@ -522,13 +899,14 @@ elif page == "results":
                 score_fig.update_layout(height=116, width=150, margin={"t": 14, "b": 0, "l": 4, "r": 4},
                                         paper_bgcolor="rgba(0,0,0,0)",
                                         font_color="#edf0f5" if APP_THEME == "dark" else "#191919")
-                score_col.plotly_chart(score_fig, use_container_width=False, config={"displayModeBar": False})
+                score_col.plotly_chart(score_fig, width="content", config={"displayModeBar": False})
             if recs and max(r["coverage"] for r in recs) < 15:
                 st.warning(tr("low_match"))
             if recs and recs[0].get("unknown_skills"):
                 st.caption(f"{tr('unknown_skills')}: {', '.join(recs[0]['unknown_skills'])}")
             with st.container(key="career_filterbar"):
-                search_col, sort_col, coverage_col = st.columns([2, 1.2, 1.4], vertical_alignment="center")
+                search_col = st.container()
+                sort_col, coverage_col = st.columns([1, 1], vertical_alignment="center")
                 search_text = search_col.text_input(tr("search_careers"), key=f"career_search_{sid}").strip().lower()
                 sort_mode = sort_col.selectbox(tr("sort_by"), ["score", "coverage", "interest"],
                                                format_func=lambda key: tr("sort_" + key),
@@ -568,7 +946,14 @@ elif page == "results":
                                 matched = sorted(r["matched"], key=lambda item: -item["importance"])[:3]
                                 st.caption(f"{tr('top_contributors')}: " +
                                            (", ".join(item["skill"] for item in matched) or "-"))
-                                st.metric(tr("coverage"), f"{r['coverage']:.0f}%")
+                                st.markdown(
+                                    f"""<div class="result-coverage-row"><span>{escape(tr('coverage'))}</span>
+                                      <strong>{r['coverage']:.0f}%</strong><i><b style="width:{r['coverage']:.1f}%"></b></i></div>""",
+                                    unsafe_allow_html=True,
+                                )
+                                if st.button(tr("career_details_button"), key=f"career_details_{sid}_{i}",
+                                             width="stretch"):
+                                    show_career_details(r)
                                 with st.expander(tr("why_this_job")):
                                     st.markdown(f"**{tr('model_probability')}:** {r['model_prob']:.1f}%")
                                     st.markdown(f"**{tr('interest_match')}:** " +
@@ -578,8 +963,6 @@ elif page == "results":
                                                   for item in matched) or "-"))
                                     st.markdown(f"**{tr('missing')}:** " + (
                                         ", ".join(item["skill"] for item in r["missing"][:3]) or tr("no_missing")))
-            if len(filtered) > 1:
-                st.plotly_chart(score_chart(filtered), use_container_width=True)
             try:
                 from src.report_pdf import build_report
                 pdf = build_report(svc.db.get_student(sid), recs, lang)
@@ -587,123 +970,346 @@ elif page == "results":
                                    mime="application/pdf", key=f"download_report_{sid}")
             except (ModuleNotFoundError, RuntimeError) as e:
                 st.caption(f"{tr('pdf_unavailable')}: {e}")
+            if len(filtered) > 1:
+                st.plotly_chart(score_chart(filtered), width="stretch")
 
 # --------------------------------------------------------------------- paths
 elif page == "paths":
-    st.header(tr("p_paths"))
     demo_banner()
     b = svc.bundle
     sid_for_key = st.session_state.student_id or "guest"
-    job = st.selectbox(tr("select_job"), sorted(b["profiles"]), key=f"path_job_{sid_for_key}")
-    profile = b["profiles"][job]
-    st.metric(tr("postings"), b["job_counts"].get(job, 0))
-    df = pd.DataFrame({"skill": list(profile), tr("importance"): [v * 100 for v in profile.values()]})
-    fig = px.bar(df, x=tr("importance"), y="skill", orientation="h", title=tr("required_skills"))
-    fig.update_yaxes(autorange="reversed", dtick=1)
-    fig.update_layout(height=max(320, 28 * len(df) + 120))
-    st.plotly_chart(fig, use_container_width=True)
     sid = st.session_state.student_id
-    if sid and svc.db.get_student(sid):
-        mine = svc.db.get_student_skills(sid)
-        if mine:
-            st.subheader(tr("your_gap"))
-            have = [s for s in profile if s in mine]
-            lack = [s for s in profile if s not in mine]
-            st.markdown(f"**{tr('matched')}:** " + (", ".join(have) or "-"))
-            st.markdown(f"**{tr('missing')}:** " + (", ".join(lack) or "-"))
+    student = svc.db.get_student(sid) if sid else None
+    student_skills = svc.db.get_student_skills(sid) if student else {}
+    student_interests = svc.db.get_student_interests(sid) if student else []
+    path_recommendations = []
+    if student and student_skills:
+        path_recommendations = svc.recommender.recommend(
+            student_skills, student_interests, student.get("major") or "",
+            top_n=len(b.get("profiles", {})))
+    recommendation_by_title = {rec["job_title"]: rec for rec in path_recommendations}
+    all_titles = sorted(b.get("profiles", {}))
+    counts = b.get("job_counts", {})
+    max_records = max([int(counts.get(title, 0)) for title in all_titles] or [0])
+    st.markdown(
+        f"""<section class="career-explorer-intro" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+          <div><span class="section-kicker">{escape(tr('paths_eyebrow'))}</span>
+            <h1>{escape(tr('paths_title'))}</h1><p>{escape(tr('paths_description'))}</p></div>
+          <span class="career-result-count">{len(all_titles)} {escape(tr('stat_jobs'))}</span></section>""",
+        unsafe_allow_html=True,
+    )
+    with st.container(key="career_explorer_filters"):
+        search_col, sort_col, count_col = st.columns([1.5, 1, 1], vertical_alignment="bottom")
+        query = search_col.text_input(tr("paths_search_label"), key=f"paths_search_{sid_for_key}").strip().lower()
+        sort_options = ["popularity", "compatibility"] if path_recommendations else ["popularity"]
+        sort_mode = sort_col.selectbox(
+            tr("paths_sort_label"), sort_options,
+            format_func=lambda key: tr("paths_sort_" + key), key=f"paths_sort_{sid_for_key}")
+        min_records = count_col.slider(
+            tr("paths_min_records"), 0, max_records, 0,
+            step=max(1, max_records // 100), key=f"paths_min_records_{sid_for_key}")
+    filtered_titles = [title for title in all_titles
+                       if query in title.lower() and int(counts.get(title, 0)) >= min_records]
+    if sort_mode == "compatibility" and path_recommendations:
+        filtered_titles.sort(key=lambda title: -recommendation_by_title.get(title, {}).get("score", 0))
+    else:
+        filtered_titles.sort(key=lambda title: (-int(counts.get(title, 0)), title))
+    st.caption(f"{tr('showing_results')}: {len(filtered_titles)} / {len(all_titles)}")
+    if not student_skills:
+        st.info(tr("paths_signed_out"))
+
+    if filtered_titles:
+        for row_start in range(0, len(filtered_titles), 3):
+            row_titles = filtered_titles[row_start:row_start + 3]
+            card_columns = st.columns(3, gap="medium")
+            for offset, title in enumerate(row_titles):
+                profile = b["profiles"][title]
+                role_count = int(counts.get(title, 0))
+                recommendation = recommendation_by_title.get(title)
+                required = sorted(profile, key=lambda skill: -profile[skill])[:4]
+                chips = "".join(f"<span>{escape(skill)}</span>" for skill in required)
+                if recommendation:
+                    fit = max(0.0, min(100.0, float(recommendation["score"])))
+                    match_html = (
+                        f"<strong>{fit:.0f}% <small>{escape(tr('career_preview_fit'))}</small></strong>"
+                        f"<div class='career-fit-bar'><i style='width:{fit:.1f}%'></i></div>")
+                    detail = " · ".join(item["skill"] for item in recommendation.get("missing", [])[:2])
+                    summary = f"{escape(tr('missing'))}: {escape(detail) if detail else escape(tr('no_missing'))}"
+                else:
+                    match_html = f"<strong>{role_count:,}<small> {escape(tr('paths_record_label'))}</small></strong>"
+                    summary = escape(tr("paths_role_skills"))
+                card_key = f"path_card_{sid_for_key}_{row_start + offset}"
+                with card_columns[offset]:
+                    with st.container(key=card_key):
+                        st.markdown(
+                            f"""<article class="career-path-card" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+                              <span>{escape(tr('career_preview_kicker'))} · {row_start + offset + 1:02d}</span>
+                              <h3>{escape(title)}</h3><p>{summary}</p>{match_html}
+                              <div class="career-card-skill-list">{chips}</div></article>""",
+                            unsafe_allow_html=True,
+                        )
+                        if st.button(tr("career_details_button"), key=f"path_details_{sid_for_key}_{row_start + offset}",
+                                     width="stretch"):
+                            show_path_profile(title, profile, role_count, recommendation)
+    else:
+        st.info(tr("paths_no_match"))
+
+    with st.container(key="career_comparison"):
+        st.markdown(f"### {tr('paths_compare_title')}")
+        compare_default = filtered_titles[:2] if len(filtered_titles) >= 2 else []
+        compared_titles = st.multiselect(
+            tr("paths_compare_label"), all_titles, default=compare_default,
+            max_selections=3, key=f"career_compare_{sid_for_key}")
+        if len(compared_titles) >= 2:
+            shared = set.intersection(*(set(b["profiles"][title]) for title in compared_titles))
+            compare_cols = st.columns(len(compared_titles), gap="medium")
+            for col, title in zip(compare_cols, compared_titles):
+                profile = b["profiles"][title]
+                rec = recommendation_by_title.get(title)
+                with col:
+                    skill_names = sorted(profile, key=lambda skill: -profile[skill])[:7]
+                    skill_rows = "".join(f"<li>{escape(skill)}</li>" for skill in skill_names)
+                    fit_line = (f"<p><strong>{rec['score']:.0f}%</strong> {escape(tr('career_preview_fit'))}</p>"
+                                if rec else "")
+                    st.markdown(
+                        f"""<article class="career-compare" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+                          <div><h3>{escape(title)}</h3>{fit_line}<p>{int(counts.get(title, 0)):,} {escape(tr('paths_record_label'))}</p>
+                          <ul>{skill_rows}</ul></div></article>""",
+                        unsafe_allow_html=True,
+                    )
+            st.caption(f"{tr('paths_shared_skills')}: " + (", ".join(sorted(shared)) or "—"))
 
 # ---------------------------------------------------------------------- plan
 elif page == "plan":
-    st.header(tr("p_plan"))
     sid = current_student()
     if sid:
         latest = svc.latest_results(sid)
-        if not latest:
-            st.info(f"🧭 {tr('no_plan')}")
-            st.button(tr("go_to_results"), on_click=go_to, args=("results",), key=f"plan_cta_{sid}")
+        roadmap_top = latest["recommendations"][0] if latest and latest["recommendations"] else None
+        roadmap_target = (
+            f"<p>{escape(roadmap_top['job_title'])} · {roadmap_top['score']:.0f}% {escape(tr('career_preview_fit'))}</p>"
+            if roadmap_top else "")
+        roadmap_readiness = f"{roadmap_top['coverage']:.0f}%" if roadmap_top else "—"
+        st.markdown(
+            f"""<section class="roadmap-hero" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+              <div><span class="section-kicker">{escape(tr('roadmap_eyebrow'))}</span>
+                <h1>{escape(tr('roadmap_title'))}</h1><p>{escape(tr('roadmap_description'))}</p>{roadmap_target}</div>
+              <div class="roadmap-hero-stat"><strong>{roadmap_readiness}</strong>
+                <span>{escape(tr('dashboard_readiness'))}</span></div></section>""",
+            unsafe_allow_html=True,
+        )
+        if not latest or not latest["recommendations"]:
+            st.markdown(
+                f"""<section class="roadmap-empty" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+                  <span>✳</span><h2>{escape(tr('roadmap_empty_title'))}</h2>
+                  <p>{escape(tr('roadmap_empty_body'))}</p></section>""",
+                unsafe_allow_html=True,
+            )
+            st.button(tr("go_to_results"), on_click=go_to, args=("skills",),
+                      key=f"plan_cta_{sid}", type="primary")
         else:
             recs = latest["recommendations"]
             job = st.radio(tr("plan_for"), [r["job_title"] for r in recs], horizontal=True,
                            key=f"plan_job_{sid}")
             rec = next(r for r in recs if r["job_title"] == job)
             if rec["weak"]:
-                st.markdown(f"**{tr('weak')}:** " + ", ".join(f"{w['skill']} ({w['level']}/5)" for w in rec["weak"]))
-            if not rec["plan"]:
-                st.success(tr("no_missing"))
-            st.caption(tr("phase_hint"))
-            progress = svc.db.get_learning_progress(sid)
+                st.caption(f"{tr('weak')}: " + ", ".join(
+                    f"{w['skill']} ({w['level']}/5)" for w in rec["weak"]))
+            progress = set(svc.db.get_learning_progress(sid))
             plan_skills = [item["skill"] for phase in rec["plan"] for item in phase]
             done_count = sum(skill in progress for skill in plan_skills)
+            completion_ratio = done_count / len(plan_skills) if plan_skills else 0
             if plan_skills:
-                st.progress(done_count / len(plan_skills), text=f"{tr('learning_progress')}: {done_count}/{len(plan_skills)}")
+                st.progress(completion_ratio,
+                            text=f"{tr('learning_progress')}: {done_count}/{len(plan_skills)}")
+            else:
+                st.success(tr("no_missing"))
+            if rec["plan"]:
+                st.caption(tr("phase_hint"))
             for n, phase in enumerate(rec["plan"], 1):
-                with st.container(border=True):
-                    st.markdown(f"**◉ {tr('phase')} {n}**")
+                with st.container(key=f"roadmap_phase_{n}"):
+                    phase_label = tr("phase")
+                    stage_ratio = sum(item["skill"] in progress for item in phase) / max(1, len(phase))
+                    st.markdown(
+                        f"""<div class="roadmap-phase-heading" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+                          <span>0{n}</span><div><h2>{escape(phase_label)} {n}</h2>
+                            <small>{stage_ratio:.0%} · {escape(tr('roadmap_complete_label'))}</small></div></div>""",
+                        unsafe_allow_html=True,
+                    )
                     for item in phase:
                         skill = item["skill"]
-                        st.markdown(f"**{skill}** · {tr('posting_share')}: {item['importance'] * 100:.0f}% · "
-                                    f"{tr('estimated_weeks')}: {1 if item['importance'] >= .75 else 2} {tr('weeks')}")
-                        links = _resource_links(skill)
-                        st.markdown(f"{tr('free_resources')}: " + " · ".join(
-                            f"[{label}]({url})" for label, url in links))
-                        learned = st.checkbox(tr("i_learned_it"), value=skill in progress,
-                                              key=f"learned_{sid}_{skill}")
-                        if learned != (skill in progress):
-                            svc.db.set_learning_progress(sid, skill, learned)
-                            svc.run_assessment(sid)
-                            st.rerun()
+                        importance = float(item["importance"])
+                        skill_col, resource_col = st.columns([1.25, .75], vertical_alignment="center")
+                        with skill_col:
+                            st.markdown(
+                                f"""<div class="roadmap-skill-item" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+                                  <strong>{escape(skill)}</strong><span>{escape(tr('posting_share'))}: {importance * 100:.0f}%</span>
+                                  <small>{escape(tr('estimated_weeks'))}: {1 if importance >= .75 else 2} {escape(tr('weeks'))}</small>
+                                </div>""",
+                                unsafe_allow_html=True,
+                            )
+                            learned = st.checkbox(tr("i_learned_it"), value=skill in progress,
+                                                  key=f"learned_{sid}_{skill}")
+                            if learned != (skill in progress):
+                                svc.db.set_learning_progress(sid, skill, learned)
+                                svc.run_assessment(sid)
+                                st.rerun()
+                        with resource_col:
+                            links = _resource_links(skill)
+                            st.markdown(f"**{tr('free_resources')}**")
+                            for label, url in links:
+                                st.link_button(label, url, width="stretch")
 
 # ----------------------------------------------------------------- dashboard
 elif page == "dashboard":
-    st.header(tr("p_dashboard"))
     sid = current_student()
     if sid:
         stu = svc.db.get_student(sid)
         hist = svc.db.list_assessments(sid)
         skills = svc.db.get_student_skills(sid)
-        c1, c2, c3 = st.columns(3)
-        c1.metric(tr("name"), stu["name"])
-        c2.metric(tr("skills_count"), len(skills))
-        c3.metric(tr("assessments"), len(hist))
-        st.caption(f"{tr('email')}: {stu['email']} | {tr('major')}: {stu['major']}")
-        if skills:
-            st.subheader(tr("my_skills"))
-            df = pd.DataFrame({"skill": list(skills), tr("level"): list(skills.values())})
-            st.plotly_chart(px.bar(df, x=tr("level"), y="skill", orientation="h", range_x=[0, 5],
-                                   labels={"skill": tr("stat_skills")}),
-                            use_container_width=True)
-        st.subheader(tr("history"))
-        if hist:
-            h = pd.DataFrame(hist)
-            st.dataframe(h.rename(columns={"created_at": tr("date"), "best_job": tr("best_job"),
-                                           "best_score": tr("score")})[[tr("date"), tr("best_job"), tr("score")]],
-                         use_container_width=True, hide_index=True)
-            st.plotly_chart(px.line(h, x="created_at", y="best_score", markers=True, range_y=[0, 100],
-                                    labels={"created_at": tr("date"), "best_score": tr("score")}),
-                            use_container_width=True)
-        else:
-            st.info(f"📈 {tr('no_history')}")
-            st.button(tr("go_to_skills"), on_click=go_to, args=("skills",), key=f"history_cta_{sid}")
-        st.divider()
-        st.caption(tr("privacy_note"))
-        if st.button(tr("delete_my_account"), key=f"self_delete_{sid}"):
-            st.session_state.self_delete_requested = sid
-            st.rerun()
-        if st.session_state.get("self_delete_requested") == sid:
-            @st.dialog(tr("confirm_delete"))
-            def confirm_self_delete():
-                typed = st.text_input(tr("confirm_email"), key=f"self_delete_email_{sid}")
-                if st.button(tr("delete"), type="primary", key=f"self_delete_confirm_{sid}"):
-                    if typed.strip().lower() != stu["email"].lower():
-                        st.error(tr("email_mismatch"))
-                        return
-                    svc.delete_student(sid)
-                    st.session_state.student_id = None
-                    st.session_state.self_delete_requested = None
-                    clear_student_widgets()
-                    st.success(tr("account_deleted"))
-                    st.rerun()
-            confirm_self_delete()
+        learning_progress = set(svc.db.get_learning_progress(sid))
+        latest = svc.latest_results(sid)
+        latest_recs = latest["recommendations"] if latest else []
+        latest_top = latest_recs[0] if latest_recs else None
+        plan_skills = ([item["skill"] for phase in latest_top.get("plan", []) for item in phase]
+                       if latest_top else [])
+        plan_completed = sum(skill in learning_progress for skill in plan_skills)
+        plan_percentage = (plan_completed / len(plan_skills) * 100) if plan_skills else 0
+        proficiency_average = (sum(skills.values()) / len(skills)) if skills else 0
+
+        with st.container(key="student_dashboard"):
+            st.markdown(
+                f"""<section class="dashboard-hero" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+                  <div class="dashboard-hero-copy"><span>{escape(tr('dashboard_greeting'))}</span>
+                    <h1>{escape(stu['name'])}</h1><p>{escape(tr('dashboard_subtitle'))}</p>
+                    <p>{escape(tr('major'))}: {escape(stu.get('major') or '—')} · {escape(tr('email'))}: {escape(stu.get('email') or '—')}</p></div>
+                  <div class="dashboard-highlight"><span>{escape(tr('dashboard_hero_label'))}</span>
+                    {f'<strong>{escape(latest_top["job_title"])}</strong><small>{latest_top["score"]:.0f}% · {escape(tr("career_preview_fit"))} · {escape(tr("dashboard_readiness"))}: {latest_top["coverage"]:.0f}%</small>' if latest_top else f'<strong>{escape(tr("dashboard_no_match"))}</strong>'}
+                  </div></section>""",
+                unsafe_allow_html=True,
+            )
+            stat_strip = "".join(
+                f"<article class='dashboard-overview-item'><span>{escape(label)}</span><strong>{escape(value)}</strong></article>"
+                for label, value in [
+                    (tr("dashboard_skill_total"), f"{len(skills):,}"),
+                    (tr("dashboard_assessments_total"), f"{len(hist):,}"),
+                    (tr("dashboard_learning_total"), f"{len(learning_progress):,}"),
+                    (tr("dashboard_profile_strength"), f"{proficiency_average:.1f}/5" if skills else "—"),
+                ])
+            dashboard_direction = "rtl" if lang == "ar" else "ltr"
+            st.markdown(f'<div class="dashboard-overview" dir="{dashboard_direction}">{stat_strip}</div>',
+                        unsafe_allow_html=True)
+
+            chart_col, activity_col = st.columns([1.15, .85], gap="large")
+            with chart_col:
+                with st.container(key="dashboard_skills_panel"):
+                    st.markdown(f'<h2>{escape(tr("dashboard_skill_overview"))}</h2>',
+                                unsafe_allow_html=True)
+                    if skills:
+                        skill_rows = sorted(skills.items(), key=lambda item: (-item[1], item[0]))[:12]
+                        skill_df = pd.DataFrame({"skill": [item[0] for item in skill_rows],
+                                                 "level": [item[1] for item in skill_rows]})
+                        skill_fig = px.bar(skill_df, x="level", y="skill", orientation="h",
+                                           range_x=[0, 5], color="level",
+                                           color_continuous_scale=["#7cced6", "#4a77d5"],
+                                           labels={"skill": tr("stat_skills"), "level": tr("level")})
+                        skill_fig.update_layout(height=max(290, 25 * len(skill_rows) + 80),
+                                                margin={"l": 10, "r": 12, "t": 10, "b": 10},
+                                                coloraxis_showscale=False, paper_bgcolor="rgba(0,0,0,0)",
+                                                plot_bgcolor="rgba(0,0,0,0)")
+                        skill_fig.update_xaxes(dtick=1, gridcolor="rgba(130,150,175,.16)")
+                        skill_fig.update_yaxes(autorange="reversed", automargin=True)
+                        st.plotly_chart(skill_fig, width="stretch", config={"displayModeBar": False})
+                    else:
+                        st.info(tr("dashboard_no_match"))
+                        st.button(tr("dashboard_update_skills"), on_click=go_to, args=("skills",),
+                                  key=f"dashboard_add_skills_{sid}")
+
+            with activity_col:
+                with st.container(key="dashboard_careers_panel"):
+                    st.markdown(f'<h2>{escape(tr("dashboard_career_paths"))}</h2>', unsafe_allow_html=True)
+                    if latest_recs:
+                        career_rows = "".join(
+                            f"<div class='dashboard-career-row'><span>0{index}</span><div><strong>{escape(rec['job_title'])}</strong><small>{escape(tr('missing'))}: {escape(', '.join(item['skill'] for item in rec.get('missing', [])[:3]) or tr('no_missing'))}</small></div><b>{rec['score']:.0f}%</b></div>"
+                            for index, rec in enumerate(latest_recs[:3], start=1))
+                        st.markdown(f'<div class="dashboard-career-list">{career_rows}</div>',
+                                    unsafe_allow_html=True)
+                        st.button(tr("dashboard_review"), on_click=go_to, args=("results",),
+                                  key=f"dashboard_review_results_{sid}")
+                    else:
+                        st.info(tr("dashboard_no_match"))
+                        st.button(tr("go_to_results"), on_click=go_to, args=("skills",),
+                                  key=f"dashboard_first_assessment_{sid}")
+
+                with st.container(key="dashboard_progress_panel"):
+                    st.markdown(f'<h2>{escape(tr("dashboard_learning_progress"))}</h2>',
+                                unsafe_allow_html=True)
+                    if plan_skills:
+                        st.markdown(
+                            f"""<div class="dashboard-progress-line"><span>{escape(tr('roadmap_complete_label'))}</span>
+                              <strong>{plan_completed} / {len(plan_skills)}</strong><i><b style="width:{plan_percentage:.1f}%"></b></i></div>""",
+                            unsafe_allow_html=True,
+                        )
+                        upcoming = [skill for skill in plan_skills if skill not in learning_progress][:4]
+                        if upcoming:
+                            st.caption(tr("phase_hint") + ": " + " · ".join(upcoming))
+                        st.button(tr("view_plan"), on_click=go_to, args=("plan",),
+                                  key=f"dashboard_open_plan_{sid}")
+                    else:
+                        st.info(tr("dashboard_no_learning"))
+                        st.button(tr("view_plan"), on_click=go_to, args=("plan",),
+                                  key=f"dashboard_open_empty_plan_{sid}")
+
+            with st.container(key="dashboard_history_panel"):
+                st.markdown(f'<h2>{escape(tr("dashboard_recent_activity"))}</h2>', unsafe_allow_html=True)
+                if hist:
+                    history_rows = []
+                    for assessment in reversed(hist[-5:]):
+                        best_job = assessment.get("best_job") or "—"
+                        score = assessment.get("best_score")
+                        score_text = "—" if score is None else f"{float(score):.0f}%"
+                        history_rows.append(
+                            f"<div class='dashboard-history-row'><div><strong>{escape(best_job)}</strong><br><small>{escape(str(assessment.get('created_at') or '—'))}</small></div><em>{score_text}</em></div>")
+                    st.markdown(f'<div class="dashboard-history">{"".join(history_rows)}</div>',
+                                unsafe_allow_html=True)
+                    score_history = pd.DataFrame(
+                        [{"created_at": item.get("created_at"), "best_score": item.get("best_score")}
+                         for item in hist if item.get("best_score") is not None])
+                    if not score_history.empty:
+                        history_fig = px.line(
+                            score_history, x="created_at", y="best_score", markers=True,
+                            range_y=[0, 100], labels={"created_at": tr("date"),
+                                                     "best_score": tr("score")})
+                        history_fig.update_traces(line_color="#43c5d6", marker_color="#5f75db")
+                        history_fig.update_layout(height=220, margin={"l": 10, "r": 10, "t": 15, "b": 10},
+                                                  paper_bgcolor="rgba(0,0,0,0)",
+                                                  plot_bgcolor="rgba(0,0,0,0)")
+                        history_fig.update_xaxes(gridcolor="rgba(130,150,175,.12)")
+                        history_fig.update_yaxes(gridcolor="rgba(130,150,175,.16)")
+                        st.plotly_chart(history_fig, width="stretch",
+                                        config={"displayModeBar": False})
+                else:
+                    st.info(tr("no_history"))
+
+            st.divider()
+            st.caption(tr("privacy_note"))
+            if st.button(tr("delete_my_account"), key=f"self_delete_{sid}"):
+                st.session_state.self_delete_requested = sid
+                st.rerun()
+            if st.session_state.get("self_delete_requested") == sid:
+                @st.dialog(tr("confirm_delete"))
+                def confirm_self_delete():
+                    typed = st.text_input(tr("confirm_email"), key=f"self_delete_email_{sid}")
+                    if st.button(tr("delete"), type="primary", key=f"self_delete_confirm_{sid}"):
+                        if typed.strip().lower() != stu["email"].lower():
+                            st.error(tr("email_mismatch"))
+                            return
+                        svc.delete_student(sid)
+                        st.session_state.student_id = None
+                        st.session_state.self_delete_requested = None
+                        clear_student_widgets()
+                        st.success(tr("account_deleted"))
+                        st.rerun()
+                confirm_self_delete()
 
 # --------------------------------------------------------------------- admin
 elif page == "admin":
@@ -713,7 +1319,8 @@ elif page == "admin":
         if not configured_hash:
             st.warning(tr("admin_unconfigured"))
         else:
-            pwd = st.text_input(tr("admin_password"), type="password", key="admin_password_input")
+            pwd = st.text_input(tr("admin_password"), type="password", key="admin_password_input",
+                                placeholder=tr("input_placeholder"))
             if st.button(tr("login"), key="admin_login"):
                 if verify_password(pwd, configured_hash):
                     st.session_state.is_admin = True
@@ -732,7 +1339,7 @@ elif page == "admin":
         if s["popular_jobs"]:
             st.subheader(tr("popular_jobs"))
             st.plotly_chart(px.bar(pd.DataFrame(s["popular_jobs"]), x="job", y="times"),
-                            use_container_width=True)
+                            width="stretch")
         if svc.model_ready:
             st.subheader(tr("model_perf"))
             st.caption((f"{tr('data_source')}: {svc.bundle.get('data_source')} · {ov['evaluation_method']}"
@@ -752,13 +1359,13 @@ elif page == "admin":
                                precision_label: show_metric(mt["precision_macro"], mt.get("precision_macro_std")),
                                recall_label: show_metric(mt["recall_macro"], mt.get("recall_macro_std")),
                                tr("best_f1"): show_metric(mt["f1_macro"], mt.get("f1_macro_std"))})
-            st.dataframe(mt, use_container_width=True, hide_index=True)
+            st.dataframe(mt, width="stretch", hide_index=True)
             try:
                 df = analysis.load_clean()
                 st.subheader(tr("data_analysis"))
-                st.plotly_chart(analysis.job_distribution_fig(df, lang), use_container_width=True)
-                st.plotly_chart(analysis.top_skills_fig(df, lang=lang), use_container_width=True)
-                st.plotly_chart(analysis.heatmap_fig(df, lang), use_container_width=True)
+                st.plotly_chart(analysis.job_distribution_fig(df, lang), width="stretch")
+                st.plotly_chart(analysis.top_skills_fig(df, lang=lang), width="stretch")
+                st.plotly_chart(analysis.heatmap_fig(df, lang), width="stretch")
             except FileNotFoundError:
                 pass
         st.subheader(tr("all_students"))

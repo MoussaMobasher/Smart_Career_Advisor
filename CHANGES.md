@@ -1,23 +1,40 @@
-# Implementation notes
+# Smart Career Advisor UI/UX refresh
 
-- `app.py`: dark horizontal navigation, light rounded workspace and gray orbit backdrop, pastel career cards, compact score ring, career search/sort/coverage filters, and a profile/learning-plan panel to match the supplied reference; retains the grouped areas, assessment wizard, explanations, PDF, progress, privacy and admin controls.
-- `src/recommender.py`, `src/train_model.py`, `src/services.py`: raw model probability separated from relative ranking; continuous TF-IDF interest relevance; unsupported interest categories hidden; relaxed RFC-style email validation; grouped cross-validation with mean and standard deviation; robust overview metrics; learned skills contribute to a refreshed assessment.
-- `src/database.py`: additive `learning_progress` table and CRUD methods; existing database tables are preserved.
-- `src/analysis.py`, `src/translations.py`, `src/report_pdf.py`: translated chart titles, bilingual UI labels, and an Arabic-capable PDF report.
-- `assets/style.css`, `.streamlit/config.toml`: coordinated light/dark palettes, readable pastel job cards, responsive spacing, and mobile touch/layout improvements.
-- `tests/test_all.py`: email validation, learning progress and translation coverage checks.
-- Repository hygiene: pinned dependencies, corrected `.gitignore`, `scripts/check_env.py`, GitHub Actions workflow, MIT license and updated README.
+## Updated files
 
-## Manual setup
+- `app.py`: redesigned the landing page, student dashboard, career explorer, assessment entry points, recommendation results, and learning roadmap. Existing services, recommendation calls, database records, authentication gates, assessment flow, progress updates, resource links, and PDF export remain connected.
+- `assets/style.css`: added the brand system, responsive layouts, dashboard visualization styles, career details and comparison surfaces, RTL support, reduced-motion handling, and light/dark colors that follow Streamlit's live theme.
+- `src/translations.py`: added the Arabic and English labels, copy, empty states, FAQ, and navigation text used by the redesigned screens.
+- `.streamlit/config.toml`: coordinated the built-in light and dark widget palettes with the product colors.
+- `CHANGES.md`: recorded the final scope and verification status.
 
-- Add a real CSV dataset under `data/raw/`, then run `python run_pipeline.py` after installing `requirements.txt`.
-- Set `ADMIN_PASSWORD_HASH` to the output of `src.security.hash_password`, or add `admin_password_hash` to `.streamlit/secrets.toml`.
-- For PDF export on systems without Arial/DejaVu, add an Arabic-capable TTF font to `assets/fonts/` using one of the names documented in README.
+## Design and functionality
+
+- The homepage now combines a career-intelligence hero, real project statistics, the five-step journey, data-backed career previews, platform features, assessment and roadmap introductions, FAQs, and a footer.
+- The dashboard uses the signed-in student's saved skills, assessments, learning progress, and existing recommendation results. Student information and existing account controls remain available.
+- Career exploration reads the real role profiles and posting counts, supports career search and minimum-posting filters, calculates personal compatibility through the existing recommender when a saved profile is available, and shows role requirements in details and comparison views.
+- Skill selection and level ratings continue through the existing assessment flow. Roadmap completion, learning resources, assessment refresh, and recommendation reports keep using existing services.
+- No backend, model, database schema, authentication, or dependency changes were made for this refresh.
 
 ## Verification
 
-- Python source compilation succeeded with the bundled Python 3.12 interpreter.
-- The unit test command was attempted, but this environment does not contain the project dependencies (`joblib` was the first missing package); install `requirements.txt` and rerun `python -m unittest discover -s tests -t . -v`.
-- The app was not rendered in a live browser. The local ignored model predates grouped evaluation; rerun the pipeline with the real dataset before presenting the new evaluation metrics.
-- The screen flow is grouped into the four student areas plus Admin, but the implementation still lives in `app.py`; the report's physical `pages/*.py` and `st.navigation` split is not complete.
-- IBM Plex Sans Arabic WOFF2 is not bundled. CSS uses IBM Plex/Cairo/system fallbacks; add the licensed font asset before claiming identical Arabic typography on every device.
+- The running Streamlit app was reviewed in a browser at its normal 774px viewport and a 390px phone viewport. At 390px, the document and body were 390px wide with no horizontal overflow.
+- Switched Streamlit between dark and system/light themes after the stylesheet update. The custom surfaces, text, and background changed immediately without a reload.
+- Tested homepage navigation to career exploration, role search, the minimum-posting slider, the role-details dialog, and the signed-out dashboard gate. The slider changed the result count from 30 roles to 1 at its maximum and returned to 30 when reset. Role details showed real posting and skill data.
+- The browser reported no console errors or warnings. No deprecated Streamlit width parameters remain in the application code.
+- `git diff --check` passed.
+- Python compilation passed for `app.py` and `src/translations.py` with the installed Python 3.15 interpreter.
+- `python -m unittest discover -s tests -t . -v` passed all 21 tests, including recommendation and assessment service, isolated database, authentication, and bilingual translation checks.
+
+## Known limits
+
+- The browser was signed out, so personalized dashboard, assessment submission, saved progress, and PDF export were not exercised end to end in this pass. Their code paths still call the existing application services.
+- The current assessment is a saved skill and self-rating flow, not a question bank with difficulty-scored tests. The redesign uses the existing functionality and does not invent quiz results.
+- The saved model has no grouped cross-validation results. The existing notice remains; displayed accuracy and Macro F1 come from the saved model evaluation.
+- IBM Plex Sans Arabic is not bundled. The interface uses installed IBM Plex/Cairo/system font fallbacks.
+
+## Run
+
+```powershell
+python -m streamlit run app.py
+```
