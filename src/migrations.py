@@ -60,6 +60,22 @@ def migrate(path=DB_PATH):
                     "INSERT INTO schema_version(version, name) VALUES(?, ?)",
                     (version, name))
                 conn.commit()
+            except sqlite3.OperationalError as exc:
+                # executescript() commits implicitly, so a crash between it and the
+                # version insert leaves applied-but-unrecorded DDL. ALTER TABLE ADD
+                # COLUMN is the one statement that cannot be IF-NOT-EXISTS guarded;
+                # "duplicate column name" therefore means "this migration already
+                # ran" -> just record the version and move on.
+                if "duplicate column" in str(exc).lower():
+                    conn.execute(
+                        "INSERT OR IGNORE INTO schema_version(version, name) VALUES(?, ?)",
+                        (version, name))
+                    conn.commit()
+                    newly.append(version)
+                    continue
+                conn.rollback()
+                raise RuntimeError(f"Migration {file_path.name} failed; DB rolled back "
+                                   "(re-run after fixing the file)")
             except Exception:
                 conn.rollback()
                 raise RuntimeError(f"Migration {file_path.name} failed; DB rolled back "

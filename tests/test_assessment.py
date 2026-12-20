@@ -1,0 +1,354 @@
+"""Phase P4 assessment-engine tests. Run from the project root:
+python -m unittest discover -s tests -t . -v
+"""
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src.assessment import (AssessmentService, grade_code_output, grade_mcq,  # noqa: E402
+                            grade_question, normalize_whitespace)
+from src.database import Database  # noqa: E402
+from src.seed import DEFAULT_SEED, approve_all, seed  # noqa: E402
+
+SEED_DATA = json.loads(DEFAULT_SEED.read_text(encoding="utf-8"))
+SEED_QUESTIONS = {q["question_key"]: q
+                  for ss in SEED_DATA["sub_skills"] for q in ss["questions"]}
+N_QUESTIONS = len(SEED_QUESTIONS)
+
+
+class TestPureGraders(unittest.TestCase):
+    """Deterministic graders are pure functions - test them directly."""
+
+    MCQ = {"options": [{"id": "a", "text": "1"}, {"id": "b", "text": "2"},
+                       {"id": "c", "text": "3"}], "answer": "b"}
+
+    def test_mcq_correct(self):
+        g = grade_mcq(self.MCQ, "b")
+        self.assertTrue(g["is_correct"])
+        self.assertEqual(g["score"], 1.0)
+        self.assertEqual(g["evidence"]["method"], "answer_key")
+
+    def test_mcq_wrong_and_invalid(self):
+        self.assertFalse(grade_mcq(self.MCQ, "a")["is_correct"])
+        g = grade_mcq(self.MCQ, "zz")
+        self.assertFalse(g["is_correct"])
+        self.assertFalse(g["evidence"]["valid_option"])
+        self.assertEqual(g["score"], 0.0)
+
+    def test_mcq_is_case_and_space_tolerant_on_choice(self):
+        self.assertTrue(grade_mcq(self.MCQ, "  B ")["is_correct"])
+
+    def test_normalize_whitespace(self):
+        self.assertEqual(normalize_whitespace("  10 \n\n"), "10")
+        self.assertEqual(normalize_whitespace("1  0"), "1 0")
+        self.assertEqual(normalize_whitespace("a \n b"), "a\nb")
+        # case is preserved (meaningful in code output)
+        self.assertNotEqual(normalize_whitespace("Abc"), normalize_whitespace("abc"))
+
+    def test_code_output_whitespace_mode(self):
+        payload = {"code": "print(10)", "expected_output": "10", "match": "whitespace"}
+        self.assertTrue(grade_code_output(payload, " 10\n")["is_correct"])
+        self.assertTrue(grade_code_output(payload, "10")["is_correct"])
+        self.assertFalse(grade_code_output(payload, "11")["is_correct"])
+
+    def test_code_output_collapsed_spaces_still_correct(self):
+        payload = {"code": "print(i, j)", "expected_output": "1 0", "match": "whitespace"}
+        self.assertTrue(grade_code_output(payload, "1   0")["is_correct"])
+
+    def test_code_output_multiline(self):
+        payload = {"code": "x", "expected_output": "caught\ndone", "match": "whitespace"}
+        self.assertTrue(grade_code_output(payload, "caught \ndone\n")["is_correct"])
+        self.assertFalse(grade_code_output(payload, "done\ncaught")["is_correct"])
+
+    def test_code_output_exact_mode(self):
+        payload = {"code": "x", "expected_output": "1 0", "match": "exact"}
+        self.assertTrue(grade_code_output(payload, "1 0")["is_correct"])
+        self.assertFalse(grade_code_output(payload, "1  0")["is_correct"])
+
+    def test_unsupported_type_raises(self):
+        with self.assertRaises(ValueError):
+            grade_question("coding", {}, "x")
+        with self.assertRaises(ValueError):
+            grade_question("scenario", {}, "x")
+
+
+class TestAssessmentService(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "t.db"
+        self.db = Database(self.path)
+        seed(self.path)
+        approve_all(self.path)
+        self.svc = AssessmentService(db_path=self.path)
+        self.student_id = self.db.add_student("Sara", "sara.test@gmail.com")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @contextmanager
+    def _sql(self):
+        """Raw connection that ALWAYS closes (bare `with sqlite3.connect(...)`
+        only manages the transaction and locks the file on Windows)."""
+        c = sqlite3.connect(self.path)
+        c.row_factory = sqlite3.Row
+        try:
+            yield c
+        finally:
+            c.close()
+
+    # ------------------------------------------------------------- start
+    def test_start_session(self):
+        res = self.svc.start_session(self.student_id, "SK-PYTHON")
+        self.assertFalse(res["resumed"])
+        self.assertEqual(res["pool_size"], N_QUESTIONS)
+        conn = sqlite3.connect(self.path)
+        conn.row_factory = sqlite3.Row
+        row = dict(conn.execute("SELECT * FROM test_sessions WHERE id=?",
+                                (res["session_id"],)).fetchone())
+        conn.close()
+        self.assertEqual(row["status"], "in_progress")
+        self.assertEqual(row["mode"], "fixed")
+        self.assertIsNotNone(row["skill_id"])    # migration 002
+        self.assertIsNone(row["final_report"])
+
+    def test_start_session_resumes_in_progress(self):
+        first = self.svc.start_session(self.student_id, "SK-PYTHON")
+        second = self.svc.start_session(self.student_id, "SK-PYTHON")
+        self.assertEqual(first["session_id"], second["session_id"])
+        self.assertTrue(second["resumed"])
+
+    def test_start_session_unknown_skill_or_student(self):
+        with self.assertRaises(ValueError):
+            self.svc.start_session(self.student_id, "SK-NOPE")
+        with self.assertRaises(ValueError):
+            self.svc.start_session(999999, "SK-PYTHON")
+
+    def test_start_requires_approved_questions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fresh.db"
+            Database(path)
+            seed(path)                      # seeded but NOT approved
+            svc = AssessmentService(db_path=path)
+            sid = Database(path).add_student("Ali", "ali.test@gmail.com")
+            with self.assertRaises(ValueError) as ctx:
+                svc.start_session(sid, "SK-PYTHON")
+            self.assertIn("approved", str(ctx.exception))
+
+    def test_adaptive_mode_rejected_in_p4(self):
+        with self.assertRaises(ValueError):
+            self.svc.start_session(self.student_id, "SK-PYTHON", mode="adaptive")
+
+    # --------------------------------------------------------------- ask
+    def test_questions_delivered_in_order_without_answers(self):
+        res = self.svc.start_session(self.student_id)
+        sid = res["session_id"]
+        seen_keys, last_difficulty = [], 0
+        for _ in range(3):
+            q = self.svc.get_next_question(sid)
+            self.assertIsNotNone(q)
+            self.assertGreaterEqual(q["difficulty"], last_difficulty)  # easiest first
+            last_difficulty = q["difficulty"]
+            seen_keys.append(q["question_key"])
+            # no grading data may leak before submission
+            self.assertNotIn("answer", q["payload"])
+            self.assertNotIn("expected_output", q["payload"])
+            self.assertNotIn("explanation", q)
+            self.assertIn("en", q["stem"])
+        self.assertEqual(len(seen_keys), len(set(seen_keys)))
+
+    def test_pool_exhaustion_returns_none(self):
+        res = self.svc.start_session(self.student_id)
+        sid = res["session_id"]
+        for _ in range(N_QUESTIONS):
+            self.assertIsNotNone(self.svc.get_next_question(sid))
+        self.assertIsNone(self.svc.get_next_question(sid))
+
+    def test_asking_after_completion_raises(self):
+        res = self.svc.start_session(self.student_id)
+        self.svc.get_next_question(res["session_id"])
+        self.svc.complete_session(res["session_id"])
+        with self.assertRaises(ValueError):
+            self.svc.get_next_question(res["session_id"])
+
+    # ------------------------------------------------------------ grade
+    def _ask(self, sid):
+        return self.svc.get_next_question(sid)
+
+    def test_correct_and_wrong_mcq_stored_with_evidence(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        # find an mcq among the first asked questions
+        q = next(q for _ in range(N_QUESTIONS)
+                 if (q := self._ask(sid)) and q["question_type"] == "mcq")
+        expected = SEED_QUESTIONS[q["question_key"]]["payload"]["answer"]
+
+        good = self.svc.submit_answer(sid, q["question_id"], expected)
+        self.assertTrue(good["is_correct"])
+        self.assertEqual(good["score"], 1.0)
+        self.assertIn("explanation", good["feedback"])
+
+        q2 = self._ask(sid)
+        bad = self.svc.submit_answer(sid, q2["question_id"], "not-an-option")
+        self.assertFalse(bad["is_correct"])
+        self.assertEqual(bad["score"], 0.0)
+
+        with self._sql() as c:
+            ev = c.execute(
+                "SELECT COUNT(*) FROM session_questions WHERE session_id=? AND is_correct=1",
+                (sid,)).fetchone()[0]
+            answers = c.execute(
+                "SELECT COUNT(*) FROM student_answers").fetchone()[0]
+            audit = c.execute(
+                "SELECT payload FROM assessment_evidence WHERE session_id=?", (sid,)
+            ).fetchall()
+        self.assertEqual(ev, 1)
+        self.assertEqual(answers, 2)
+        self.assertEqual(len(audit), 2)
+        payload = json.loads(audit[0][0])
+        self.assertIn("question_key", payload)
+        self.assertIn("grading", payload)
+
+    def test_code_output_answer_graded_whitespace(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        q = next(q for _ in range(N_QUESTIONS)
+                 if (q := self._ask(sid)) and q["question_type"] == "code_output")
+        expected = SEED_QUESTIONS[q["question_key"]]["payload"]["expected_output"]
+        res = self.svc.submit_answer(sid, q["question_id"], f"  {expected}\n")
+        self.assertTrue(res["is_correct"])
+        self.assertEqual(res["feedback"]["correct_answer"], expected)
+
+    def test_single_attempt_per_question(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        q = self._ask(sid)
+        self.svc.submit_answer(sid, q["question_id"], "whatever")
+        with self.assertRaises(ValueError) as ctx:
+            self.svc.submit_answer(sid, q["question_id"], "again")
+        self.assertIn("single attempt", str(ctx.exception))
+
+    def test_unasked_question_cannot_be_answered(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        with self._sql() as c:
+            other = c.execute("SELECT id FROM questions LIMIT 1").fetchone()[0]
+        with self.assertRaises(ValueError):
+            self.svc.submit_answer(sid, other, "x")
+
+    def test_non_string_answer_rejected(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        q = self._ask(sid)
+        with self.assertRaises(ValueError):
+            self.svc.submit_answer(sid, q["question_id"], None)
+
+    def test_submit_after_completion_raises(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        q = self._ask(sid)
+        self.svc.complete_session(sid)
+        with self.assertRaises(ValueError):
+            self.svc.submit_answer(sid, q["question_id"], "x")
+
+    # -------------------------------------------------------- complete
+    def test_full_run_report(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        want_correct = 10
+        for i in range(N_QUESTIONS):
+            q = self.svc.get_next_question(sid)
+            seed_q = SEED_QUESTIONS[q["question_key"]]
+            if q["question_type"] == "mcq":
+                ans = seed_q["payload"]["answer"] if i < want_correct else "zz"
+            else:
+                ans = seed_q["payload"]["expected_output"] if i < want_correct else "WRONG"
+            self.svc.submit_answer(sid, q["question_id"], ans)
+
+        report = self.svc.complete_session(sid)
+        self.assertEqual(report["status"], "completed")
+        self.assertEqual(report["asked"], N_QUESTIONS)
+        self.assertEqual(report["answered"], N_QUESTIONS)
+        self.assertEqual(report["unanswered"], 0)
+        self.assertEqual(report["correct"], want_correct)
+        self.assertAlmostEqual(report["accuracy"], want_correct / N_QUESTIONS, places=4)
+        self.assertEqual(len(report["by_sub_skill"]), 9)     # all PY-01..PY-09
+        for b in report["by_sub_skill"]:
+            self.assertEqual(b["asked"], 3)
+            self.assertEqual(b["answered"], 3)
+
+        # persisted + idempotent
+        with self._sql() as c:
+            stored = c.execute("SELECT status, final_report FROM test_sessions "
+                               "WHERE id=?", (sid,)).fetchone()
+        self.assertEqual(stored[0], "completed")
+        self.assertEqual(json.loads(stored[1])["correct"], want_correct)
+        self.assertEqual(self.svc.complete_session(sid)["correct"], want_correct)
+
+        # get_report returns the stored final report
+        self.assertEqual(self.svc.get_report(sid)["asked"], N_QUESTIONS)
+
+    def test_partial_session_completion_counts_unanswered(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        q1 = self.svc.get_next_question(sid)
+        seed_q = SEED_QUESTIONS[q1["question_key"]]
+        ans = (seed_q["payload"]["answer"] if q1["question_type"] == "mcq"
+               else seed_q["payload"]["expected_output"])
+        self.svc.submit_answer(sid, q1["question_id"], ans)   # correct
+        q2 = self.svc.get_next_question(sid)
+        self.svc.submit_answer(sid, q2["question_id"], "WRONG-ANSWER")   # wrong
+        self.svc.get_next_question(sid)                       # asked, never answered
+
+        report = self.svc.complete_session(sid)
+        self.assertEqual(report["asked"], 3)
+        self.assertEqual(report["answered"], 2)
+        self.assertEqual(report["unanswered"], 1)
+        self.assertEqual(report["correct"], 1)
+        self.assertAlmostEqual(report["accuracy"], 0.5, places=4)
+
+    def test_live_report_while_in_progress(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        self.svc.get_next_question(sid)
+        report = self.svc.get_report(sid)
+        self.assertEqual(report["status"], "in_progress")
+        self.assertEqual(report["asked"], 1)
+        self.assertEqual(report["answered"], 0)
+        self.assertIsNone(report["accuracy"])
+        # live progress is NOT persisted as final_report
+        with self._sql() as c:
+            stored = c.execute("SELECT final_report FROM test_sessions WHERE id=?",
+                               (sid,)).fetchone()[0]
+        self.assertIsNone(stored)
+
+    def test_new_session_after_completion(self):
+        first = self.svc.start_session(self.student_id)
+        self.svc.get_next_question(first["session_id"])
+        self.svc.complete_session(first["session_id"])
+        second = self.svc.start_session(self.student_id)
+        self.assertNotEqual(first["session_id"], second["session_id"])
+        self.assertFalse(second["resumed"])
+
+    def test_list_sessions(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        rows = self.svc.list_sessions(self.student_id)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["id"], sid)
+        self.assertEqual(rows[0]["skill_key"], "SK-PYTHON")
+
+    def test_evidence_joins_survive_student_lookup(self):
+        """assessment_evidence rows carry skill/sub-skill for the P6 engine."""
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        q = self.svc.get_next_question(sid)
+        self.svc.submit_answer(sid, q["question_id"], "x")
+        with self._sql() as c:
+            row = c.execute(
+                "SELECT e.evidence_type, e.ref_id, ss.sub_skill_key, fs.skill_key "
+                "FROM assessment_evidence e "
+                "JOIN sub_skills ss ON ss.id = e.sub_skill_id "
+                "JOIN framework_skills fs ON fs.id = e.skill_id "
+                "WHERE e.session_id=?", (sid,)).fetchone()
+        self.assertEqual(row[0], "session_question")
+        self.assertIsNotNone(row[1])
+        self.assertEqual(row[3], "SK-PYTHON")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,385 @@
+"""Phase P4: Assessment engine + deterministic answer evaluation.
+
+Project rule: the AI never owns the proficiency decision. Grading here is 100%
+deterministic and evidence-based:
+  * mcq         -> exact match against the stored answer key
+  * code_output -> whitespace-normalized comparison with expected_output
+  * other types -> rejected until P5 (sandbox / rubric graders land)
+
+Every graded answer writes an immutable trail:
+  * session_questions  -> is_correct, score, evidence (grading explanation)
+  * student_answers    -> exactly what the student typed (single attempt)
+  * assessment_evidence-> audit snapshot consumed by the P6 scoring engine
+
+No answer key, expected output or explanation ever leaves this module inside a
+question view (see _public_question): the student cannot see grading data
+before submitting.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from config import DB_PATH  # noqa: E402
+from src.database import Database  # noqa: E402
+
+GRADABLE_TYPES = ("mcq", "code_output")
+
+
+# ------------------------------------------------------------- pure graders
+def normalize_whitespace(text):
+    """Whitespace-normalized comparison form: collapse runs of spaces per line,
+    rstrip lines, drop leading/trailing blank lines. Case is preserved (it is
+    meaningful in code output)."""
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in str(text).replace("\r\n", "\n").split("\n")]
+    while lines and lines[0] == "":
+        lines.pop(0)
+    while lines and lines[-1] == "":
+        lines.pop()
+    return "\n".join(lines)
+
+
+def grade_mcq(payload, answer_text):
+    """Answer-key grading. An unknown option id is simply a wrong answer.
+    Choice ids are compared case/whitespace-insensitively ('A' == 'a')."""
+    options = payload.get("options") or []
+    ids = [o.get("id") for o in options]
+    expected = payload.get("answer")
+    given = "" if answer_text is None else str(answer_text).strip().lower()
+    valid_option = given in ids
+    is_correct = bool(valid_option and given == expected)
+    return {
+        "is_correct": is_correct,
+        "score": 1.0 if is_correct else 0.0,
+        "evidence": {
+            "method": "answer_key",
+            "expected": expected,
+            "given": given,
+            "valid_option": valid_option,
+        },
+    }
+
+
+def grade_code_output(payload, answer_text):
+    """Compare the student's predicted output with the stored expected output."""
+    expected = str(payload.get("expected_output", ""))
+    mode = payload.get("match", "whitespace")
+    given = "" if answer_text is None else str(answer_text)
+    if mode == "exact":
+        norm_expected, norm_given = expected, given
+        is_correct = given == expected
+    else:  # 'whitespace'
+        norm_expected, norm_given = normalize_whitespace(expected), normalize_whitespace(given)
+        is_correct = norm_expected == norm_given
+    return {
+        "is_correct": is_correct,
+        "score": 1.0 if is_correct else 0.0,
+        "evidence": {
+            "method": "output_match",
+            "match": mode,
+            "expected": expected,
+            "given": given,
+            "normalized_expected": norm_expected,
+            "normalized_given": norm_given,
+        },
+    }
+
+
+def grade_question(question_type, payload, answer_text):
+    """Deterministic grading dispatcher. Unsupported types raise ValueError
+    (their graders arrive with P5: coding=sandbox, practical/scenario=rubric)."""
+    if question_type == "mcq":
+        return grade_mcq(payload, answer_text)
+    if question_type == "code_output":
+        return grade_code_output(payload, answer_text)
+    raise ValueError(
+        f"question type {question_type!r} cannot be graded in P4 "
+        f"(gradable now: {', '.join(GRADABLE_TYPES)})")
+
+
+# ------------------------------------------------------------- helpers
+def _public_question(row):
+    """Sanitize a question for delivery: never leak answer/expected_output/
+    explanation before the student has submitted."""
+    qtype = row["question_type"]
+    raw = json.loads(row["payload"])
+    if qtype == "mcq":
+        public_payload = {"options": raw.get("options", [])}
+    elif qtype == "code_output":
+        public_payload = {"code": raw.get("code", "")}
+    else:
+        public_payload = {}
+    stem = json.loads(row["stem"])
+    return {
+        "session_id": row["session_id"],
+        "question_id": row["question_id"],
+        "question_key": row["question_key"],
+        "question_type": qtype,
+        "difficulty": row["asked_difficulty"],
+        "position": row["position"],
+        "sub_skill_key": row["sub_skill_key"],
+        "stem": stem,
+        "payload": public_payload,
+    }
+
+
+def _accuracy(correct, answered):
+    return round(correct / answered, 4) if answered else None
+
+
+def _build_report(session_row, rows, status):
+    """rows: session question rows (joined with sub_skill_key)."""
+    asked = len(rows)
+    answered = sum(1 for r in rows if r["answered_at"])
+    correct = sum(1 for r in rows if r["is_correct"] == 1)
+    by_skill = {}
+    for r in rows:
+        b = by_skill.setdefault(r["sub_skill_key"],
+                                {"sub_skill_key": r["sub_skill_key"], "asked": 0,
+                                 "answered": 0, "correct": 0, "accuracy": None})
+        b["asked"] += 1
+        if r["answered_at"]:
+            b["answered"] += 1
+        if r["is_correct"] == 1:
+            b["correct"] += 1
+    for b in by_skill.values():
+        b["accuracy"] = _accuracy(b["correct"], b["answered"])
+    return {
+        "session_id": session_row["id"],
+        "skill_key": session_row["skill_key"],
+        "mode": session_row["mode"],
+        "status": status,
+        "asked": asked,
+        "answered": answered,
+        "unanswered": asked - answered,
+        "correct": correct,
+        "accuracy": _accuracy(correct, answered),
+        "by_sub_skill": [by_skill[k] for k in sorted(by_skill)],
+        "started_at": session_row["started_at"],
+        "completed_at": session_row["completed_at"],
+    }
+
+
+# ------------------------------------------------------------- service
+class AssessmentService:
+    """Session lifecycle: start -> ask (sequential) -> grade -> complete."""
+
+    def __init__(self, db_path=DB_PATH, db=None):
+        self.db = db or Database(db_path)
+
+    # ---------------------------------------------------------- start
+    def start_session(self, student_id, skill_key="SK-PYTHON", mode="fixed"):
+        """Open (or resume) an in_progress session for this student+skill.
+
+        Pool = approved questions of the skill, served easiest-first
+        (difficulty ASC, question_key ASC). Adaptive selection arrives in P6.
+        Returns {"session_id", "resumed", "pool_size"}.
+        """
+        if mode != "fixed":
+            raise ValueError("only mode='fixed' is available in P4 (adaptive arrives in P6)")
+        if not self.db.get_student(student_id):
+            raise ValueError("unknown student")
+
+        with self.db.conn() as c:
+            skill = c.execute(
+                "SELECT fs.id FROM framework_skills fs WHERE fs.skill_key=? "
+                "ORDER BY fs.id DESC LIMIT 1", (skill_key,)).fetchone()
+            if not skill:
+                raise ValueError(f"unknown skill {skill_key!r}")
+            pool = c.execute(self._pool_sql(), (skill["id"],)).fetchall()
+            if not pool:
+                raise ValueError(
+                    f"no approved questions for skill {skill_key!r} "
+                    "(run the seed, review, then `python -m src.seed --approve`)")
+
+            existing = c.execute(
+                "SELECT id FROM test_sessions WHERE student_id=? AND skill_id=? "
+                "AND status='in_progress' ORDER BY id DESC LIMIT 1",
+                (student_id, skill["id"])).fetchone()
+            if existing:
+                return {"session_id": existing["id"], "resumed": True,
+                        "pool_size": len(pool)}
+
+            sid = c.execute(
+                "INSERT INTO test_sessions(student_id, framework_id, skill_id, mode) "
+                "VALUES(?,?,?,?)",
+                (student_id, self._framework_id(c, skill["id"]), skill["id"], mode)
+            ).lastrowid
+            return {"session_id": sid, "resumed": False, "pool_size": len(pool)}
+
+    @staticmethod
+    def _framework_id(c, skill_id):
+        row = c.execute("SELECT framework_id FROM framework_skills WHERE id=?",
+                        (skill_id,)).fetchone()
+        return row["framework_id"] if row else None
+
+    @staticmethod
+    def _pool_sql():
+        # P4 serves only gradable types; widen this filter as P5 graders land.
+        return (
+            "SELECT q.id AS question_id, q.question_key, q.question_type, q.difficulty, "
+            "       q.stem, q.payload, ss.sub_skill_key "
+            "FROM questions q "
+            "JOIN sub_skills ss ON ss.id = q.sub_skill_id "
+            "WHERE ss.skill_id = ? "
+            "  AND q.validation_status = 'approved' "
+            "  AND q.question_type IN ('mcq', 'code_output') "
+            "ORDER BY q.difficulty, q.question_key")
+
+    # ------------------------------------------------------------ ask
+    def get_next_question(self, session_id):
+        """Deliver the next un-asked question (sanitized), or None if the
+        pool for this session is exhausted."""
+        with self.db.conn() as c:
+            sess = c.execute("SELECT * FROM test_sessions WHERE id=?",
+                             (session_id,)).fetchone()
+            if not sess:
+                raise ValueError("unknown session")
+            if sess["status"] != "in_progress":
+                raise ValueError(f"session is {sess['status']}, not in_progress")
+
+            asked = {r["question_id"] for r in c.execute(
+                "SELECT question_id FROM session_questions WHERE session_id=?",
+                (session_id,))}
+            pool = c.execute(self._pool_sql(), (sess["skill_id"],)).fetchall()
+            nxt = next((q for q in pool if q["question_id"] not in asked), None)
+            if nxt is None:
+                return None
+
+            position = len(asked) + 1
+            c.execute(
+                "INSERT INTO session_questions(session_id,question_id,position,"
+                "asked_difficulty) VALUES(?,?,?,?)",
+                (session_id, nxt["question_id"], position, nxt["difficulty"]))
+            nxt = dict(nxt)
+            nxt["session_id"] = session_id
+            nxt["position"] = position
+            nxt["asked_difficulty"] = nxt["difficulty"]
+            return _public_question(nxt)
+
+    # ----------------------------------------------------------- grade
+    def submit_answer(self, session_id, question_id, answer_text):
+        """Grade one asked question deterministically and store the evidence.
+
+        Single attempt per question: re-submitting raises ValueError so the
+        stored evidence stays immutable.
+        """
+        if not isinstance(answer_text, str):
+            raise ValueError("answer_text must be a string")
+
+        with self.db.conn() as c:
+            sess = c.execute("SELECT * FROM test_sessions WHERE id=?",
+                             (session_id,)).fetchone()
+            if not sess:
+                raise ValueError("unknown session")
+            if sess["status"] != "in_progress":
+                raise ValueError(f"session is {sess['status']}, not in_progress")
+
+            row = c.execute(
+                "SELECT sq.*, q.question_key, q.question_type, q.payload, q.explanation, "
+                "       ss.id AS sub_skill_id, ss.sub_skill_key "
+                "FROM session_questions sq "
+                "JOIN questions q ON q.id = sq.question_id "
+                "JOIN sub_skills ss ON ss.id = q.sub_skill_id "
+                "WHERE sq.session_id=? AND sq.question_id=?",
+                (session_id, question_id)).fetchone()
+            if not row:
+                raise ValueError("question was not asked in this session")
+            if row["answered_at"]:
+                raise ValueError("question already answered (single attempt)")
+
+            payload = json.loads(row["payload"])
+            grade = grade_question(row["question_type"], payload, answer_text)
+
+            evidence_json = json.dumps(grade["evidence"], ensure_ascii=False)
+            c.execute(
+                "UPDATE session_questions SET answered_at=CURRENT_TIMESTAMP, "
+                "is_correct=?, score=?, evidence=? WHERE id=?",
+                (1 if grade["is_correct"] else 0, grade["score"],
+                 evidence_json, row["id"]))
+            c.execute(
+                "INSERT INTO student_answers(session_question_id, answer_text) VALUES(?,?)",
+                (row["id"], answer_text))
+            c.execute(
+                "INSERT INTO assessment_evidence(student_id,session_id,skill_id,"
+                "sub_skill_id,evidence_type,ref_id,payload) VALUES(?,?,?,?,?,?,?)",
+                (sess["student_id"], session_id, sess["skill_id"],
+                 row["sub_skill_id"], "session_question", row["id"],
+                 json.dumps({
+                     "question_key": row["question_key"],
+                     "question_type": row["question_type"],
+                     "difficulty": row["asked_difficulty"],
+                     "sub_skill_key": row["sub_skill_key"],
+                     "answer_text": answer_text,
+                     "is_correct": grade["is_correct"],
+                     "score": grade["score"],
+                     "grading": grade["evidence"],
+                 }, ensure_ascii=False)))
+
+            correct_answer = (payload.get("answer") if row["question_type"] == "mcq"
+                             else payload.get("expected_output"))
+            return {
+                "session_id": session_id,
+                "question_id": question_id,
+                "question_key": row["question_key"],
+                "is_correct": grade["is_correct"],
+                "score": grade["score"],
+                "evidence": grade["evidence"],
+                "feedback": {"explanation": row["explanation"],
+                             "correct_answer": correct_answer},
+            }
+
+    # -------------------------------------------------------- complete
+    def complete_session(self, session_id):
+        """Finish the session and persist the final report. Idempotent:
+        completing an already-completed session returns the stored report."""
+        with self.db.conn() as c:
+            sess = c.execute(
+                "SELECT ts.*, fs.skill_key FROM test_sessions ts "
+                "LEFT JOIN framework_skills fs ON fs.id = ts.skill_id "
+                "WHERE ts.id=?", (session_id,)).fetchone()
+            if not sess:
+                raise ValueError("unknown session")
+            if sess["status"] == "completed":
+                return json.loads(sess["final_report"])
+            if sess["status"] != "in_progress":
+                raise ValueError(f"session is {sess['status']}, cannot complete")
+
+            rows = c.execute(
+                "SELECT sq.*, ss.sub_skill_key FROM session_questions sq "
+                "JOIN questions q ON q.id = sq.question_id "
+                "JOIN sub_skills ss ON ss.id = q.sub_skill_id "
+                "WHERE sq.session_id=? ORDER BY sq.position", (session_id,)).fetchall()
+            report = _build_report(sess, rows, status="completed")
+            c.execute(
+                "UPDATE test_sessions SET status='completed', "
+                "completed_at=CURRENT_TIMESTAMP, final_report=? WHERE id=?",
+                (json.dumps(report, ensure_ascii=False), session_id))
+            return report
+
+    def get_report(self, session_id):
+        """Final report if completed, otherwise live progress (status=in_progress)."""
+        with self.db.conn() as c:
+            sess = c.execute(
+                "SELECT ts.*, fs.skill_key FROM test_sessions ts "
+                "LEFT JOIN framework_skills fs ON fs.id = ts.skill_id "
+                "WHERE ts.id=?", (session_id,)).fetchone()
+            if not sess:
+                raise ValueError("unknown session")
+            if sess["status"] == "completed":
+                return json.loads(sess["final_report"])
+            rows = c.execute(
+                "SELECT sq.*, ss.sub_skill_key FROM session_questions sq "
+                "JOIN questions q ON q.id = sq.question_id "
+                "JOIN sub_skills ss ON ss.id = q.sub_skill_id "
+                "WHERE sq.session_id=? ORDER BY sq.position", (session_id,)).fetchall()
+            return _build_report(sess, rows, status=sess["status"])
+
+    def list_sessions(self, student_id):
+        with self.db.conn() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT ts.id, ts.status, ts.mode, fs.skill_key, ts.started_at, "
+                "ts.completed_at FROM test_sessions ts "
+                "LEFT JOIN framework_skills fs ON fs.id = ts.skill_id "
+                "WHERE ts.student_id=? ORDER BY ts.id", (student_id,))]
