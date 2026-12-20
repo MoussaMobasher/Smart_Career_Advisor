@@ -1,0 +1,222 @@
+"""Question-bank review tool (P3 gate): read every stored question, run its
+own deterministic grader against the stored reference answer, and report
+issues BEFORE a human flips anything to 'approved'.
+
+The approval gate is deliberately two-step (project rule):
+  1. `python -m src.review`      -> read + automated self-check (no writes)
+  2. `python -m src.seed --approve` (or `python -m src.review --approve`)
+     -> only after a human read the items and found them sound
+
+What the automated check can and cannot prove:
+  * mcq        - answer id exists among the options, no duplicate ids, and
+                 the key passes grade_mcq itself.
+  * code_output- expected_output is accepted by grade_code_output (i.e. the
+                 stored expectation is reachable).
+  * coding     - the reference solution passes ALL of its own hidden tests.
+  * debug      - same as coding (debug is graded through hidden tests).
+  It CANNOT prove the question is pedagogically good, unambiguous, or that
+  the Python behaviour claimed is current language behaviour - that is the
+  human reviewer's job, which is why --approve is never automatic.
+
+Run from the project root:
+  python -m src.review [--status draft|approved|all] [--key SUB-KEY] [--approve]
+"""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from config import DB_PATH  # noqa: E402
+from src.assessment import grade_coding, grade_code_output, grade_mcq  # noqa: E402
+
+STATUSES = ("draft", "approved", "all")
+
+
+# ---------------------------------------------------------- self-checking
+def _as_dict(value):
+    """payload/stem columns are stored as JSON text; tolerate dicts too."""
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return value or {}
+
+
+def verify_question(question_type, payload):
+    """Run the question's stored reference answer through its own grader.
+
+    Returns a list of human-readable issues (empty = the item is internally
+    consistent). Never raises: a broken payload becomes an issue, not a crash.
+    """
+    payload = _as_dict(payload)
+    issues = []
+    try:
+        if question_type == "mcq":
+            options = payload.get("options") or []
+            ids = [o.get("id") for o in options]
+            if len(options) < 2:
+                issues.append(f"only {len(options)} option(s) (need >= 2)")
+            if len(set(ids)) != len(ids):
+                issues.append("duplicate option ids")
+            answer = payload.get("answer")
+            if answer not in ids:
+                issues.append(f"answer {answer!r} is not one of {ids}")
+            elif not grade_mcq(payload, answer)["is_correct"]:
+                issues.append("answer key fails grade_mcq")
+        elif question_type == "code_output":
+            expected = payload.get("expected_output")
+            if not isinstance(expected, str) or not expected.strip():
+                issues.append("empty expected_output")
+            elif not grade_code_output(payload, expected)["is_correct"]:
+                issues.append("expected_output is rejected by grade_code_output "
+                              "(check the match mode)")
+            else:
+                # SEMANTIC check: actually run the code and compare reality
+                # with the stored expectation (catches wrong answer keys).
+                from src.sandbox import run_code
+                res = run_code(str(payload.get("code", "")),
+                               timeout_s=float(payload.get("timeout_s", 3.0)))
+                if res["status"] != "ok":
+                    issues.append(f"code does not run cleanly "
+                                  f"({res['status']}): "
+                                  f"{(res.get('stderr') or '')[:200]}")
+                elif not grade_code_output(payload, res["stdout"])["is_correct"]:
+                    issues.append(
+                        f"expected_output {expected!r} != actual output "
+                        f"{res['stdout']!r} (answer key is wrong)")
+        else:  # coding / debug
+            tests = payload.get("tests")
+            if not isinstance(tests, list) or not tests:
+                issues.append("no hidden test cases")
+            ref = payload.get("reference_solution")
+            if not ref or not str(ref).strip():
+                issues.append("no reference_solution")
+            elif tests:
+                result = grade_coding(payload, str(ref))
+                ev = result["evidence"]
+                if not result["is_correct"]:
+                    issues.append(
+                        f"reference solution fails its own hidden tests: "
+                        f"{ev['passed']}/{ev['total']} "
+                        f"(status={ev['runtime_status']})")
+    except Exception as exc:                       # malformed payload
+        issues.append(f"self-check crashed: {type(exc).__name__}: {exc}")
+    return issues
+
+
+# ------------------------------------------------------------- formatting
+def format_question(row):
+    """One printable block per stored question (answer key included: this is
+    a REVIEW tool for humans, never served to test-takers)."""
+    payload = _as_dict(row["payload"])
+    lines = [f"[{row['question_key']}] {row['question_type']}  "
+             f"difficulty={row['difficulty']}  status={row['validation_status']}"]
+    stem = _as_dict(row["stem"]).get("en") or "(no stem)"
+    lines.append(f"  Q: {stem}")
+    if row["question_type"] == "mcq":
+        for o in payload.get("options") or []:
+            mark = " <- ANSWER" if o.get("id") == payload.get("answer") else ""
+            lines.append(f"    {o.get('id')}) {o.get('text')}{mark}")
+    elif row["question_type"] == "code_output":
+        code = str(payload.get("code", "")).replace("\n", "\n      ")
+        lines.append(f"      code: {code}")
+        lines.append(f"      expected: {payload.get('expected_output')!r} "
+                     f"(match={payload.get('match')})")
+    else:                                          # coding / debug
+        tests = payload.get("tests") or []
+        lines.append(f"      tests: {len(tests)} hidden case(s)")
+        for t in tests[:3]:
+            lines.append(f"        - {t.get('name')}: stdin={t.get('stdin')!r} "
+                         f"-> {t.get('expected')!r}")
+        if len(tests) > 3:
+            lines.append(f"        ... {len(tests) - 3} more")
+        ref = str(payload.get("reference_solution", "")).rstrip()
+        lines.append("      reference solution:")
+        for ln in ref.splitlines() or [""]:
+            lines.append(f"        {ln}")
+    if row.get("source"):
+        lines.append(f"  source: {row['source']} "
+                     f"(generated_by={row.get('generated_by')})")
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------- main
+def review(path=DB_PATH, status="draft", key=None, approve=False):
+    """Print the bank + self-check results; optionally approve afterwards.
+
+    Returns {'total', 'with_issues', 'approved'} for CLI/tests.
+    """
+    import sqlite3
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    try:
+        sql = ("SELECT question_key, question_type, difficulty, stem, payload, "
+               "validation_status, source, generated_by FROM questions")
+        args = []
+        if status != "all":
+            sql += " WHERE validation_status=?"
+            args.append(status)
+        if key:
+            sql += (" AND" if "WHERE" in sql else " WHERE") + " question_key LIKE ?"
+            args.append(f"%{key}%")
+        sql += " ORDER BY question_key"
+        rows = conn.execute(sql, args).fetchall()
+
+        total, with_issues = 0, 0
+        for row in rows:
+            item = dict(row)
+            item["payload"] = _as_dict(row["payload"])
+            item["stem"] = _as_dict(row["stem"])
+            issues = verify_question(item["question_type"], item["payload"])
+            total += 1
+            with_issues += bool(issues)
+            print(format_question(item))
+            if issues:
+                for msg in issues:
+                    print(f"  !! ISSUE: {msg}")
+            else:
+                print("  ok: self-check passed")
+            print("-" * 72)
+
+        approved = 0
+        if approve:
+            if with_issues:
+                print(f"REFUSED: {with_issues} question(s) failed the "
+                      f"self-check; fix them before approving.")
+            else:
+                approved = _approve(path)
+                print(f"approved {approved} question(s) (human review recorded "
+                      f"by running --approve)")
+        print(f"reviewed {total} question(s), {with_issues} with issues")
+        return {"total": total, "with_issues": with_issues,
+                "approved": approved}
+    finally:
+        conn.close()
+
+
+def _approve(path):
+    from src.seed import approve_all
+    return approve_all(path)
+
+
+def main(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(
+        description="Review the question bank before approving it")
+    parser.add_argument("--status", default="draft", choices=STATUSES,
+                        help="which validation_status to review")
+    parser.add_argument("--key", default=None,
+                        help="only questions whose key contains this text")
+    parser.add_argument("--approve", action="store_true",
+                        help="flip draft -> approved (ONLY after human review)")
+    parser.add_argument("--db", default=str(DB_PATH))
+    args = parser.parse_args(argv)
+    review(path=args.db, status=args.status, key=args.key,
+           approve=args.approve)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

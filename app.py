@@ -18,7 +18,7 @@ _RELOAD_ORDER = ["config", "src.utils", "src.translations", "src.security",
                  "src.data_processing", "src.migrations", "src.database", "src.analysis",
                  "src.recommender", "src.career", "src.job_integration",
                  "src.scoring", "src.cv_builder", "src.services", "src.seed",
-                 "src.sandbox", "src.assessment", "src.agent"]
+                 "src.review", "src.sandbox", "src.assessment", "src.agent"]
 
 
 def _code_version():
