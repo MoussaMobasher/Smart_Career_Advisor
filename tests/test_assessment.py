@@ -20,6 +20,24 @@ SEED_DATA = json.loads(DEFAULT_SEED.read_text(encoding="utf-8"))
 SEED_QUESTIONS = {q["question_key"]: q
                   for ss in SEED_DATA["sub_skills"] for q in ss["questions"]}
 N_QUESTIONS = len(SEED_QUESTIONS)
+EXPECTED_PER_SUB_SKILL = {ss["sub_skill_key"]: len(ss["questions"])
+                          for ss in SEED_DATA["sub_skills"]}
+
+
+def correct_answer_for(q):
+    """The known-correct answer for a delivered question (white-box via seed)."""
+    p = SEED_QUESTIONS[q["question_key"]]["payload"]
+    t = q["question_type"]
+    if t == "mcq":
+        return p["answer"]
+    if t == "code_output":
+        return p["expected_output"]
+    return p["reference_solution"]   # coding / debug
+
+
+def wrong_answer_for(q):
+    """Invalid option id / mismatched output / syntax error -> never correct."""
+    return "WRONG-ANSWER"
 
 
 class TestPureGraders(unittest.TestCase):
@@ -180,6 +198,16 @@ class TestAssessmentService(unittest.TestCase):
     def _ask(self, sid):
         return self.svc.get_next_question(sid)
 
+    def _ask_until(self, sid, qtype):
+        """Ask questions (easiest-first) until one of the wanted type appears."""
+        for _ in range(N_QUESTIONS):
+            q = self.svc.get_next_question(sid)
+            if q is None:
+                break
+            if q["question_type"] == qtype:
+                return q
+        return None
+
     def test_correct_and_wrong_mcq_stored_with_evidence(self):
         sid = self.svc.start_session(self.student_id)["session_id"]
         # find an mcq among the first asked questions
@@ -256,11 +284,8 @@ class TestAssessmentService(unittest.TestCase):
         want_correct = 10
         for i in range(N_QUESTIONS):
             q = self.svc.get_next_question(sid)
-            seed_q = SEED_QUESTIONS[q["question_key"]]
-            if q["question_type"] == "mcq":
-                ans = seed_q["payload"]["answer"] if i < want_correct else "zz"
-            else:
-                ans = seed_q["payload"]["expected_output"] if i < want_correct else "WRONG"
+            ans = (correct_answer_for(q) if i < want_correct
+                   else wrong_answer_for(q))
             self.svc.submit_answer(sid, q["question_id"], ans)
 
         report = self.svc.complete_session(sid)
@@ -270,10 +295,11 @@ class TestAssessmentService(unittest.TestCase):
         self.assertEqual(report["unanswered"], 0)
         self.assertEqual(report["correct"], want_correct)
         self.assertAlmostEqual(report["accuracy"], want_correct / N_QUESTIONS, places=4)
-        self.assertEqual(len(report["by_sub_skill"]), 9)     # all PY-01..PY-09
+        self.assertEqual(len(report["by_sub_skill"]), len(EXPECTED_PER_SUB_SKILL))
         for b in report["by_sub_skill"]:
-            self.assertEqual(b["asked"], 3)
-            self.assertEqual(b["answered"], 3)
+            expected = EXPECTED_PER_SUB_SKILL[b["sub_skill_key"]]
+            self.assertEqual(b["asked"], expected)
+            self.assertEqual(b["answered"], expected)
 
         # persisted + idempotent
         with self._sql() as c:
@@ -289,12 +315,9 @@ class TestAssessmentService(unittest.TestCase):
     def test_partial_session_completion_counts_unanswered(self):
         sid = self.svc.start_session(self.student_id)["session_id"]
         q1 = self.svc.get_next_question(sid)
-        seed_q = SEED_QUESTIONS[q1["question_key"]]
-        ans = (seed_q["payload"]["answer"] if q1["question_type"] == "mcq"
-               else seed_q["payload"]["expected_output"])
-        self.svc.submit_answer(sid, q1["question_id"], ans)   # correct
+        self.svc.submit_answer(sid, q1["question_id"], correct_answer_for(q1))  # correct
         q2 = self.svc.get_next_question(sid)
-        self.svc.submit_answer(sid, q2["question_id"], "WRONG-ANSWER")   # wrong
+        self.svc.submit_answer(sid, q2["question_id"], wrong_answer_for(q2))    # wrong
         self.svc.get_next_question(sid)                       # asked, never answered
 
         report = self.svc.complete_session(sid)
@@ -348,6 +371,110 @@ class TestAssessmentService(unittest.TestCase):
         self.assertEqual(row[0], "session_question")
         self.assertIsNotNone(row[1])
         self.assertEqual(row[3], "SK-PYTHON")
+
+
+class TestCodingIntegration(unittest.TestCase):
+    """P5: coding/debug questions through the full service path."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "t.db"
+        self.db = Database(self.path)
+        seed(self.path)
+        approve_all(self.path)
+        self.svc = AssessmentService(db_path=self.path)
+        self.student_id = self.db.add_student("Sara", "sara.test@gmail.com")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @contextmanager
+    def _sql(self):
+        c = sqlite3.connect(self.path)
+        c.row_factory = sqlite3.Row
+        try:
+            yield c
+        finally:
+            c.close()
+
+    def _ask_until(self, sid, qtype):
+        for _ in range(N_QUESTIONS):
+            q = self.svc.get_next_question(sid)
+            if q is None:
+                break
+            if q["question_type"] == qtype:
+                return q
+        return None
+
+    def test_coding_question_hides_tests_and_solution(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        q = self._ask_until(sid, "coding")
+        self.assertIsNotNone(q, "seed must contain an approved coding question")
+        self.assertIn("starter", q["payload"])
+        for hidden in ("tests", "reference_solution", "expected"):
+            self.assertNotIn(hidden, q["payload"])
+        self.assertNotIn("tests", q)
+        self.assertNotIn("explanation", q)
+
+    def test_submit_correct_coding_stores_submission_and_cases(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        q = self._ask_until(sid, "coding")
+        ref = SEED_QUESTIONS[q["question_key"]]["payload"]["reference_solution"]
+        n_tests = len(SEED_QUESTIONS[q["question_key"]]["payload"]["tests"])
+
+        res = self.svc.submit_answer(sid, q["question_id"], ref)
+        self.assertTrue(res["is_correct"])
+        self.assertEqual(res["score"], 1.0)
+        self.assertEqual(res["evidence"]["method"], "hidden_tests")
+        self.assertEqual(res["feedback"]["correct_answer"], ref)
+
+        with self._sql() as c:
+            sub = c.execute("SELECT * FROM coding_submissions WHERE session_question_id=?",
+                            (q["question_id"],)).fetchone()
+            self.assertEqual(sub["runtime_status"], "passed")
+            self.assertEqual(sub["language"], "python")
+            cases = c.execute(
+                "SELECT * FROM test_case_results WHERE submission_id=?",
+                (sub["id"],)).fetchall()
+        self.assertEqual(len(cases), n_tests)
+        self.assertTrue(all(case["passed"] == 1 for case in cases))
+        self.assertTrue(all(case["visibility"] == "hidden" for case in cases))
+
+    def test_submit_broken_coding_fails_with_error_status(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        q = self._ask_until(sid, "coding")
+        res = self.svc.submit_answer(sid, q["question_id"], "def broken(:")
+        self.assertFalse(res["is_correct"])
+        self.assertEqual(res["score"], 0.0)
+        self.assertEqual(res["evidence"]["runtime_status"], "error")
+
+        with self._sql() as c:
+            sub = c.execute("SELECT runtime_status FROM coding_submissions "
+                            "WHERE session_question_id=?", (q["question_id"],)).fetchone()
+        self.assertEqual(sub["runtime_status"], "error")
+
+    def test_debug_question_delivers_buggy_starter_and_grades_fix(self):
+        sid = self.svc.start_session(self.student_id)["session_id"]
+        q = self._ask_until(sid, "debug")
+        self.assertIsNotNone(q, "seed must contain an approved debug question")
+        # the buggy starter IS shown (that is the question), tests are not
+        self.assertIn("except TypeError", q["payload"]["starter"])
+        self.assertNotIn("tests", q["payload"])
+        self.assertNotIn("reference_solution", q["payload"])
+
+        ref = SEED_QUESTIONS[q["question_key"]]["payload"]["reference_solution"]
+        res = self.svc.submit_answer(sid, q["question_id"], ref)
+        self.assertTrue(res["is_correct"], f"reference fix must pass: {res['evidence']}")
+        self.assertIn("except ValueError", res["feedback"]["correct_answer"])
+
+    def test_buggy_debug_starter_fails_its_own_tests(self):
+        """The shipped buggy starter must NOT pass its own test cases."""
+        debug_q = next(q for q in SEED_QUESTIONS.values()
+                       if q["question_type"] == "debug")
+        from src.assessment import grade_coding
+        g = grade_coding(debug_q["payload"], debug_q["payload"]["starter"])
+        self.assertFalse(g["is_correct"],
+                         "debug item is broken: its starter already passes")
 
 
 if __name__ == "__main__":

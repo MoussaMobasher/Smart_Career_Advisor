@@ -1,19 +1,22 @@
-"""Phase P4: Assessment engine + deterministic answer evaluation.
+"""Phase P4+P5: Assessment engine + deterministic answer evaluation.
 
 Project rule: the AI never owns the proficiency decision. Grading here is 100%
 deterministic and evidence-based:
   * mcq         -> exact match against the stored answer key
   * code_output -> whitespace-normalized comparison with expected_output
-  * other types -> rejected until P5 (sandbox / rubric graders land)
+  * coding/debug-> hidden test cases executed in src/sandbox.py (fresh process
+                   per case, timeout + output budget + best-effort restrictions)
+  * practical/scenario -> rejected until their rubric graders land
 
 Every graded answer writes an immutable trail:
   * session_questions  -> is_correct, score, evidence (grading explanation)
   * student_answers    -> exactly what the student typed (single attempt)
+  * coding_submissions + test_case_results -> code execution record (P5)
   * assessment_evidence-> audit snapshot consumed by the P6 scoring engine
 
-No answer key, expected output or explanation ever leaves this module inside a
-question view (see _public_question): the student cannot see grading data
-before submitting.
+No answer key, expected output, hidden test or explanation ever leaves this
+module inside a question view (see _public_question): the student cannot see
+grading data before submitting.
 """
 import json
 import re
@@ -23,8 +26,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config import DB_PATH  # noqa: E402
 from src.database import Database  # noqa: E402
+from src.sandbox import run_code  # noqa: E402
 
-GRADABLE_TYPES = ("mcq", "code_output")
+GRADABLE_TYPES = ("mcq", "code_output", "coding", "debug")
 
 
 # ------------------------------------------------------------- pure graders
@@ -86,15 +90,88 @@ def grade_code_output(payload, answer_text):
     }
 
 
+def _trunc(text, limit=300):
+    s = "" if text is None else str(text)
+    return s if len(s) <= limit else s[:limit] + "...[truncated]"
+
+
+def grade_coding(payload, code):
+    """Grade a coding/debug submission against its hidden test cases.
+
+    Each case runs in a fresh sandbox process with its own stdin. After a
+    TIMEOUT the remaining cases are skipped (another timeout would just burn
+    the wall-clock budget); crashes are cheap and keep running because a
+    runtime bug may only affect specific inputs.
+    """
+    tests = payload.get("tests")
+    if not isinstance(tests, list) or not tests:
+        raise ValueError("coding question has no test cases")
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("empty submission")
+    timeout_s = float(payload.get("timeout_s", 3.0))
+    max_out = int(payload.get("max_output_bytes", 65536))
+
+    cases, passed_count, skip_rest = [], 0, False
+    for idx, t in enumerate(tests, 1):
+        name = t.get("name") or f"case{idx}"
+        expected = t.get("expected", "")
+        if skip_rest:
+            cases.append({"name": name, "passed": False, "status": "skipped",
+                          "runtime_ms": 0, "expected": _trunc(expected),
+                          "got": "", "detail": "skipped after timeout"})
+            continue
+
+        res = run_code(code, stdin_data=t.get("stdin", ""),
+                       timeout_s=timeout_s, max_output_bytes=max_out)
+        if res["status"] == "ok":
+            ok = normalize_whitespace(res["stdout"]) == normalize_whitespace(expected)
+            status, detail, got = ("passed" if ok else "failed"), "", res["stdout"]
+        else:
+            ok, status, got = False, res["status"], res["stdout"]
+            if status == "timeout":
+                detail = f"timed out after {timeout_s}s"
+                skip_rest = True
+            elif status == "output_too_large":
+                detail = f"output exceeded {max_out} characters"
+            else:  # crash (exception, non-zero exit)
+                detail = _trunc(res["stderr"], 500) or \
+                    f"process exited with code {res['returncode']}"
+        passed_count += int(ok)
+        cases.append({"name": name, "passed": ok, "status": status,
+                      "runtime_ms": res["duration_ms"],
+                      "expected": _trunc(expected), "got": _trunc(got),
+                      "detail": _trunc(detail, 500)})
+
+    total = len(tests)
+    statuses = {c["status"] for c in cases}
+    if passed_count == total:
+        runtime_status = "passed"
+    elif "timeout" in statuses:
+        runtime_status = "timeout"
+    elif "crash" in statuses or "output_too_large" in statuses:
+        runtime_status = "error"
+    else:
+        runtime_status = "failed"
+    return {
+        "is_correct": passed_count == total,
+        "score": round(passed_count / total, 4),
+        "evidence": {"method": "hidden_tests", "passed": passed_count,
+                     "total": total, "runtime_status": runtime_status,
+                     "cases": cases},
+    }
+
+
 def grade_question(question_type, payload, answer_text):
-    """Deterministic grading dispatcher. Unsupported types raise ValueError
-    (their graders arrive with P5: coding=sandbox, practical/scenario=rubric)."""
+    """Deterministic grading dispatcher. practical/scenario raise ValueError
+    (their rubric graders arrive with the AI-assisted phases)."""
     if question_type == "mcq":
         return grade_mcq(payload, answer_text)
     if question_type == "code_output":
         return grade_code_output(payload, answer_text)
+    if question_type in ("coding", "debug"):
+        return grade_coding(payload, answer_text)
     raise ValueError(
-        f"question type {question_type!r} cannot be graded in P4 "
+        f"question type {question_type!r} cannot be graded "
         f"(gradable now: {', '.join(GRADABLE_TYPES)})")
 
 
@@ -108,6 +185,10 @@ def _public_question(row):
         public_payload = {"options": raw.get("options", [])}
     elif qtype == "code_output":
         public_payload = {"code": raw.get("code", "")}
+    elif qtype in ("coding", "debug"):
+        # starter only: hidden tests / expected outputs / reference solution
+        # must never be visible before submission
+        public_payload = {"starter": raw.get("starter", "")}
     else:
         public_payload = {}
     stem = json.loads(row["stem"])
@@ -216,7 +297,8 @@ class AssessmentService:
 
     @staticmethod
     def _pool_sql():
-        # P4 serves only gradable types; widen this filter as P5 graders land.
+        # P5 widened from ('mcq','code_output') to include the sandbox-graded
+        # types; practical/scenario join once their rubric graders land.
         return (
             "SELECT q.id AS question_id, q.question_key, q.question_type, q.difficulty, "
             "       q.stem, q.payload, ss.sub_skill_key "
@@ -224,7 +306,7 @@ class AssessmentService:
             "JOIN sub_skills ss ON ss.id = q.sub_skill_id "
             "WHERE ss.skill_id = ? "
             "  AND q.validation_status = 'approved' "
-            "  AND q.question_type IN ('mcq', 'code_output') "
+            "  AND q.question_type IN ('mcq', 'code_output', 'coding', 'debug') "
             "ORDER BY q.difficulty, q.question_key")
 
     # ------------------------------------------------------------ ask
@@ -290,7 +372,25 @@ class AssessmentService:
                 raise ValueError("question already answered (single attempt)")
 
             payload = json.loads(row["payload"])
+            # runs the sandbox BEFORE any write statement (sqlite3 starts its
+            # implicit transaction on DML only, so no lock is held while the
+            # subprocess runs)
             grade = grade_question(row["question_type"], payload, answer_text)
+
+            if row["question_type"] in ("coding", "debug"):
+                ev = grade["evidence"]
+                submission_id = c.execute(
+                    "INSERT INTO coding_submissions(session_question_id,code,"
+                    "language,runtime_status) VALUES(?,?,?,?)",
+                    (row["id"], answer_text, "python",
+                     ev["runtime_status"])).lastrowid
+                for case in ev["cases"]:
+                    c.execute(
+                        "INSERT INTO test_case_results(submission_id,case_name,"
+                        "visibility,passed,runtime_ms,detail) VALUES(?,?,?,?,?,?)",
+                        (submission_id, case["name"], "hidden",
+                         1 if case["passed"] else 0,
+                         case["runtime_ms"], case["detail"]))
 
             evidence_json = json.dumps(grade["evidence"], ensure_ascii=False)
             c.execute(
@@ -317,8 +417,12 @@ class AssessmentService:
                      "grading": grade["evidence"],
                  }, ensure_ascii=False)))
 
-            correct_answer = (payload.get("answer") if row["question_type"] == "mcq"
-                             else payload.get("expected_output"))
+            if row["question_type"] == "mcq":
+                correct_answer = payload.get("answer")
+            elif row["question_type"] == "code_output":
+                correct_answer = payload.get("expected_output")
+            else:  # coding / debug: reveal the reference solution after grading
+                correct_answer = payload.get("reference_solution")
             return {
                 "session_id": session_id,
                 "question_id": question_id,

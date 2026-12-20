@@ -43,6 +43,14 @@ Framework (e.g., "SCA Technical Skills v0.1")
 `python -m src.seed --approve`. Question payload schemas are enforced by
 `src/seed.py:validate_question` and covered in `tests/test_question_bank.py`.
 
+**Implemented (P5):** the bank also ships 4 sandbox-graded items (3 coding, 1 debug)
+whose payloads follow `{starter, tests[], reference_solution, timeout_s}` — hidden
+tests are never exposed before submission (`src/assessment.py:_public_question`).
+Execution runs in `src/sandbox.py` (separate process, timeout + output budget +
+best-effort network/process blocking). The sandbox is explicitly **not** a security
+boundary against adversarial code — see the module docstring for honest limits.
+Total: 31 items, all `draft`.
+
 ---
 
 ## 3. Proficiency Scale (DRAFT — experimental until calibrated)

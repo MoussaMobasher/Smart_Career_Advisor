@@ -79,8 +79,25 @@ def validate_question(q, sub_skill_key):
                  f"{ctx}: code_output needs a string expected_output")
         _require(payload.get("match", "whitespace") in ("exact", "whitespace"),
                  f"{ctx}: match must be 'exact' or 'whitespace'")
+    elif qtype in ("coding", "debug"):
+        tests = payload.get("tests")
+        _require(isinstance(tests, list) and len(tests) >= 1,
+                 f"{ctx}: needs >= 1 hidden test case")
+        for i, t in enumerate(tests, 1):
+            _require(isinstance(t, dict) and isinstance(t.get("stdin"), str)
+                     and isinstance(t.get("expected"), str),
+                     f"{ctx}: test {i} needs string stdin and expected")
+        if qtype == "debug":
+            _require(str(payload.get("starter", "")).strip(),
+                     f"{ctx}: debug needs the buggy starter code")
+        ref = payload.get("reference_solution")
+        _require(ref is None or (isinstance(ref, str) and ref.strip()),
+                 f"{ctx}: reference_solution must be a non-empty string when given")
+        timeout = payload.get("timeout_s", 3)
+        _require(isinstance(timeout, (int, float)) and 1 <= timeout <= 10,
+                 f"{ctx}: timeout_s must be between 1 and 10 seconds")
     else:
-        # debug/coding/practical/scenario payloads are defined in P4/P5.
+        # practical/scenario payloads are defined alongside their rubric graders.
         _require(isinstance(payload, dict), f"{ctx}: payload must be an object")
 
     return True

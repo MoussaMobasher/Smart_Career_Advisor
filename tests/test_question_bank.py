@@ -70,6 +70,28 @@ class TestSeedValidation(unittest.TestCase):
         with self.assertRaises(SeedError):
             validate_question(bad, "PY-01")
 
+    def test_validator_rejects_coding_without_tests(self):
+        bad = {"question_key": "PY-04-q99", "question_type": "coding", "difficulty": 2,
+               "stem": {"en": "write code", "ar": None},
+               "payload": {"starter": "", "reference_solution": "print(1)"}}
+        with self.assertRaises(SeedError):
+            validate_question(bad, "PY-04")
+
+    def test_validator_rejects_bad_timeout(self):
+        bad = {"question_key": "PY-04-q99", "question_type": "coding", "difficulty": 2,
+               "stem": {"en": "write code", "ar": None},
+               "payload": {"tests": [{"stdin": "", "expected": "1"}],
+                           "timeout_s": 99}}
+        with self.assertRaises(SeedError):
+            validate_question(bad, "PY-04")
+
+    def test_validator_rejects_debug_without_starter(self):
+        bad = {"question_key": "PY-07-q99", "question_type": "debug", "difficulty": 3,
+               "stem": {"en": "fix it", "ar": None},
+               "payload": {"starter": " ", "tests": [{"stdin": "", "expected": "1"}]}}
+        with self.assertRaises(SeedError):
+            validate_question(bad, "PY-07")
+
 
 class TestSeeding(unittest.TestCase):
     def setUp(self):
@@ -178,6 +200,40 @@ class TestSeeding(unittest.TestCase):
             "SELECT COUNT(*) FROM questions WHERE validation_status='draft'").fetchone()[0]
         conn.close()
         self.assertEqual(drafts, 0)
+
+
+class TestReferenceSolutions(unittest.TestCase):
+    """Behavioral guard: shipped items must be solvable and debug items must
+    actually be broken (otherwise the question is invalid)."""
+
+    def test_all_reference_solutions_pass_their_own_tests(self):
+        from src.assessment import grade_coding
+        checked = 0
+        for ss in SEED_DATA["sub_skills"]:
+            for q in ss["questions"]:
+                if q["question_type"] not in ("coding", "debug"):
+                    continue
+                checked += 1
+                g = grade_coding(q["payload"], q["payload"]["reference_solution"])
+                self.assertTrue(
+                    g["is_correct"],
+                    f"{q['question_key']} reference solution fails its own tests: "
+                    f"{g['evidence']}")
+        self.assertGreaterEqual(checked, 4, "seed must ship coding/debug items")
+
+    def test_debug_starters_do_not_pass_their_own_tests(self):
+        from src.assessment import grade_coding
+        found = 0
+        for ss in SEED_DATA["sub_skills"]:
+            for q in ss["questions"]:
+                if q["question_type"] != "debug":
+                    continue
+                found += 1
+                g = grade_coding(q["payload"], q["payload"]["starter"])
+                self.assertFalse(
+                    g["is_correct"],
+                    f"{q['question_key']} starter already passes - item is broken")
+        self.assertGreaterEqual(found, 1)
 
 
 if __name__ == "__main__":
