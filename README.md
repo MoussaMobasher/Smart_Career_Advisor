@@ -20,10 +20,10 @@
    `python -m src.review` → اقرأ المخرجات → `python -m src.review --approve`
 7. شغّل التطبيق:
    `python -m streamlit run app.py`
-8. الاختبارات (255):
+8. الاختبارات (266):
    `python -m unittest discover -s tests -t . -v`
 
-## مراحل المنصة (P1–P12)
+## مراحل المنصة (P1–P13)
 
 | # | المرحلة | الملف الرئيسي |
 |---|---|---|
@@ -39,6 +39,7 @@
 | P10 | مهام المهنة + فجوة الأدوات (O*NET) | `src/job_integration.py` |
 | P11 | واجهة الاختبار/الملف/الـ CV/ملخص المهنة | `app.py` |
 | P12 | صفحة المستشار + تصدير CV → PDF | `app.py`, `src/report_pdf.py` |
+| P13 | بوابة مراجعة الأسئلة داخل لوحة المسؤول | `src/review.py`, `app.py` |
 
 ## شكل الـ Dataset المطلوب
 
@@ -78,7 +79,7 @@ src/job_integration  مهام المهنة + المهارات الأساسية +
 src/cv_builder       سيرة ذاتية من الأدلة (ar/en)
 src/services         الـ Backend: التحقق والربط (facade)
 src/translations     عربي / English
-tests/               الاختبارات (255)
+tests/               الاختبارات (266)
 docs/graduation + docs/research   التقرير والسجلات والمصادر
 ```
 

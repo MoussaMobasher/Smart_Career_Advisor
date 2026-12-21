@@ -141,6 +141,21 @@ policy as `build_report`; no content is invented). Tests:
 generates both artifacts through the real buttons and the CV PDF download
 button renders on the results page (throwaway students, DB restored).
 
+**Implemented (P13):** admin review gate. `src/review.py` gained two
+structured, non-printing entry points for UIs — `collect()` (read-only
+self-check: same `verify_question` checks as the CLI, returns per-item
+issues + a printable human-review block with answer keys) and
+`approve_checked()` (two-step gate: self-check the drafts, REFUSE with
+`ValueError` — writing nothing — if any item fails, only then flip
+draft→approved). `CareerService.review_bank / approve_bank` wrap them
+(`ValueError`→`ServiceError`) against the service's own DB path. The admin
+page renders the results table, full items, and an approve button that
+stays disabled until a human ticks "I have read the items". Tests:
+`tests/test_review_gate.py`. Also fixed a pre-existing admin-page crash
+(`ov` was only defined in the home branch). Verified headlessly: login →
+self-check (31 items, 0 issues) → button gated → approve (no-op on the
+already-approved bank) → DB unchanged.
+
 ---
 
 ## 3. Proficiency Scale (DRAFT — experimental until calibrated)
