@@ -39,9 +39,20 @@ Framework (e.g., "SCA Technical Skills v0.1")
 **Implemented (P3):** the framework + Python pilot are seeded from
 `seeds/python_framework_v1.json` via `python -m src.seed` (idempotent, never overwrites).
 27 items (13 mcq, 14 code_output) exist with `validation_status=draft` and
-`generated_by=llm:mimo-v2.6-flash` per the item-writing rules; after human review run
-`python -m src.seed --approve`. Question payload schemas are enforced by
-`src/seed.py:validate_question` and covered in `tests/test_question_bank.py`.
+`generated_by=llm:mimo-v2.6-flash` per the item-writing rules; question payload
+schemas are enforced by `src/seed.py:validate_question` and covered in
+`tests/test_question_bank.py`.
+
+**Review + approval (P1 gate, completed):** `python -m src.review` prints every
+stored item (answer keys included — a review tool, never served to students) and
+runs the automated self-check: mcq keys must satisfy `grade_mcq`, `code_output`
+expectations are verified by **actually executing the code** and comparing real
+output, and coding/debug reference solutions must pass all of their own hidden
+tests. On 2026-12-21 all 31 items passed with 0 issues, the human reviewer
+approved, and `python -m src.review --approve` flipped **31/31 to
+`validation_status=approved`** on the live database (`tests/test_review.py`
+locks the tool's behaviour: it never writes without `--approve` and refuses to
+approve a bank containing any failing item).
 
 **Implemented (P5):** the bank also ships 4 sandbox-graded items (3 coding, 1 debug)
 whose payloads follow `{starter, tests[], reference_solution, timeout_s}` — hidden
@@ -49,7 +60,8 @@ tests are never exposed before submission (`src/assessment.py:_public_question`)
 Execution runs in `src/sandbox.py` (separate process, timeout + output budget +
 best-effort network/process blocking). The sandbox is explicitly **not** a security
 boundary against adversarial code — see the module docstring for honest limits.
-Total: 31 items, all `draft`.
+Total: 31 items, **all `approved`** (2026-12-21 — see the review gate above;
+any newly seeded item still starts as `draft`).
 
 **Implemented (P6):** proficiency is decided by the deterministic engine
 `src/scoring.py` (`rule_v1`, versioned via `method`): accuracy bands
