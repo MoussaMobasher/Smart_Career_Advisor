@@ -18,12 +18,13 @@
    `python -m src.migrations` (ترحيلات idempotent) ثم `python -m src.seed` (بنك الأسئلة، **لا يعتمده**)
 6. راجع واعتمد الأسئلة (بوابة مراجعة بشرية):
    `python -m src.review` → اقرأ المخرجات → `python -m src.review --approve`
+   (اختياري) تقرير معايرة العتبات: `python -m src.calibration`
 7. شغّل التطبيق:
    `python -m streamlit run app.py`
-8. الاختبارات (266):
+8. الاختبارات (291):
    `python -m unittest discover -s tests -t . -v`
 
-## مراحل المنصة (P1–P13)
+## مراحل المنصة (P1–P15)
 
 | # | المرحلة | الملف الرئيسي |
 |---|---|---|
@@ -40,6 +41,8 @@
 | P11 | واجهة الاختبار/الملف/الـ CV/ملخص المهنة | `app.py` |
 | P12 | صفحة المستشار + تصدير CV → PDF | `app.py`, `src/report_pdf.py` |
 | P13 | بوابة مراجعة الأسئلة داخل لوحة المسؤول | `src/review.py`, `app.py` |
+| P14 | معايرة عتبات `rule_v1` (شبكة حساسية + تقرير بيانات صادق) | `src/calibration.py`, `src/scoring.py` |
+| P15 | تعديل/إضافة/حذف الأسئلة من الواجهة | `src/bank_editor.py`, `app.py` |
 
 ## شكل الـ Dataset المطلوب
 
@@ -70,6 +73,8 @@ src/database         SQLite (مع ترحيلات متوافقة مع قواعد 
 src/migrations       مُشغّل الترحيلات (idempotent)
 src/seed             تحميل بنك الأسئلة (لا يعتمد تلقائيًا)
 src/review           مراجعة ذاتية الفحص + بوابة الاعتماد
+src/bank_editor      تعديل/إضافة/حذف الأسئلة من الواجهة (P15)
+src/calibration      معايرة وتحقق عتبات rule_v1 (P14)
 src/assessment       محرك الجلسات + graders حتمية
 src/sandbox          تنفيذ كود الطلاب في عملية معزولة
 src/scoring          محرك الكفاءة rule_v1 + التكيّفي
@@ -79,7 +84,7 @@ src/job_integration  مهام المهنة + المهارات الأساسية +
 src/cv_builder       سيرة ذاتية من الأدلة (ar/en)
 src/services         الـ Backend: التحقق والربط (facade)
 src/translations     عربي / English
-tests/               الاختبارات (266)
+tests/               الاختبارات (291)
 docs/graduation + docs/research   التقرير والسجلات والمصادر
 ```
 

@@ -156,9 +156,48 @@ stays disabled until a human ticks "I have read the items". Tests:
 self-check (31 items, 0 issues) → button gated → approve (no-op on the
 already-approved bank) → DB unchanged.
 
+**Implemented (P14):** threshold calibration. New `src/calibration.py`
+runs three read-only checks over the REAL `level_for` /
+`compute_from_rows` code: (1) an invariant harness that enumerates the
+full evidence grid (n=1..8 × correct × difficulty 1..4) and asserts
+min-evidence, difficulty cap, accuracy/difficulty monotonicity, confidence
+bounds and rollup coverage-floor properties; (2) a computed boundary
+table (minimal items/correct per level per difficulty cap — no hardcoded
+claims); (3) an empirical report over real completed sessions that
+returns `status='insufficient_data'` below `min_sessions` and proposes NO
+threshold change (there is no learner-response dataset in this project —
+fitting on nothing would be pseudo-precision). The harness found one
+real over-claim: `level_for(2, 2, 4) == 'advanced'` (top level from two
+answers). Fixed in `src/scoring.py` as `MIN_ADVANCED_EVIDENCE = 3`
+(band 'advanced' with <3 items clamps to 'intermediate', sub-skill and
+rollup alike) — applied while rule_v1 was still draft AND before any
+`skill_proficiency` row existed (verified 0 rows), so the version string
+stays `rule_v1`; any future threshold change must ship as `rule_v2`.
+Tests: `tests/test_calibration.py` (10) + regression in
+`tests/test_scoring.py`. CLI: `python -m src.calibration`.
+
+**Implemented (P15):** question-bank editing from the admin UI. New
+`src/bank_editor.py` (`list/get/update/create/delete` + `sub_skill_options`)
+enforces, server-side: `seed.validate_question` (schema) AND
+`review.verify_question` (stored answers through their own graders) before
+ANY write — a refusal raises `ValueError` and writes nothing. Editing an
+approved/reviewed item resets it to `draft` (approval covered the old
+text); every edit stores the pre-edit row in `question_versions` (audit
+table shipped unused since migration 001) with `changed_by`/note and bumps
+`version`. Create always starts `draft`, `source='manual'`; delete is
+refused while `session_questions` references the item (answered evidence
+must stay reproducible). Facade: `CareerService.bank_*`. Admin UI: item
+picker + stem/difficulty/payload-JSON form, create expander (gradable
+types only — `practical`/`scenario` have no graders), delete behind a
+confirm checkbox; ar/en strings. Tests: `tests/test_bank_editor.py` (14).
+Verified headlessly end-to-end on the real DB with exact restore: edit
+(approved→draft, v2) → two-step re-approve (31/31) → create
+(`draft`/`manual`) → delete → row/version snapshots restored byte-for-byte
+(`v1 d1 approved`, integrity ok).
+
 ---
 
-## 3. Proficiency Scale (DRAFT — experimental until calibrated)
+## 3. Proficiency Scale (calibrated in P14 — thresholds validated, data-fitting pending)
 
 | Label | Descriptor (what the student can do) | Draft evidence rule* |
 |---|---|---|
