@@ -85,3 +85,54 @@ def build_report(student, recommendations, language="ar"):
     SimpleDocTemplate(output, pagesize=A4, rightMargin=42, leftMargin=42,
                       topMargin=42, bottomMargin=42).build(story)
     return output.getvalue()
+
+
+def build_cv_pdf(document, language="ar"):
+    """Render a CV document (src/cv_builder.render_cv output) as PDF bytes.
+
+    Same font + Arabic-shaping policy as build_report: text is shaped only
+    for language='ar' (both helpers already HTML-escape, which reportlab's
+    Paragraph needs). Blocks are '\n\n'-separated sections whose first line
+    becomes the heading; '- ' lines become bullets. No content is invented
+    here — this is a pure renderer over the stored document string.
+    """
+    font = _font_path()
+    if not font:
+        raise RuntimeError(
+            "Install an Arabic TTF font in assets/fonts to export Arabic PDF reports.")
+    if "CareerReportArabic" not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont("CareerReportArabic", str(font)))
+    arabic = language == "ar"
+    align = TA_RIGHT if arabic else 0
+    styles = getSampleStyleSheet()
+    title = ParagraphStyle("CVTitle", parent=styles["Title"],
+                           fontName="CareerReportArabic", fontSize=18,
+                           leading=25, alignment=align,
+                           textColor=colors.HexColor("#312E81"))
+    heading = ParagraphStyle("CVHeading", parent=styles["Heading2"],
+                             fontName="CareerReportArabic", fontSize=12,
+                             leading=17, alignment=align,
+                             textColor=colors.HexColor("#312E81"))
+    body = ParagraphStyle("CVBody", parent=styles["BodyText"],
+                          fontName="CareerReportArabic", fontSize=10,
+                          leading=15, alignment=align, spaceAfter=2)
+
+    story = []
+    blocks = [b for b in str(document).split("\n\n") if b.strip()]
+    for index, block in enumerate(blocks):
+        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        head, rest = lines[0], lines[1:]
+        story.append(Paragraph(_shape(head, arabic),
+                               title if index == 0 else
+                               (heading if rest else body)))
+        for line in rest:
+            text = ("• " + line[2:]) if line.startswith("- ") else line
+            story.append(Paragraph(_shape(text, arabic), body))
+        story.append(Spacer(1, 6))
+
+    output = BytesIO()
+    SimpleDocTemplate(output, pagesize=A4, rightMargin=42, leftMargin=42,
+                      topMargin=42, bottomMargin=42).build(story)
+    return output.getvalue()

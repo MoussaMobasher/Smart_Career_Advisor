@@ -63,7 +63,7 @@ try:
 except Exception:
     APP_THEME = "light"
 
-PAGES = ["home", "journey", "assess", "results", "roadmap", "admin"]
+PAGES = ["home", "journey", "assess", "results", "advisor", "roadmap", "admin"]
 
 
 @st.cache_resource
@@ -134,7 +134,7 @@ NAV_ICONS = {
     "roadmap": "route", "admin": "admin_panel_settings",
     "register": "person_add", "skills": "psychology", "interests": "interests",
     "plan": "route", "paths": "explore", "dashboard": "dashboard",
-    "assess": "quiz",
+    "assess": "quiz", "advisor": "assistant",
 }
 
 
@@ -1058,6 +1058,66 @@ elif page == "assess":
                 st.session_state.assess_step = "intro"
                 st.rerun()
 
+# ---------------------------------------------------------------- advisor
+elif page == "advisor":
+    # P12: surface the P7 advisor artifacts. Facts/narrative come from the
+    # agent layer; this page only renders stored ai_artifacts (audit trail).
+    demo_banner()
+    st.markdown(
+        f"""<section class="results-page-hero" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+          <span class="section-kicker">{escape(tr('advisor_eyebrow'))}</span>
+          <h1>{escape(tr('advisor_title'))}</h1><p>{escape(tr('advisor_description'))}</p></section>""",
+        unsafe_allow_html=True,
+    )
+    sid = current_student()
+    if not sid:
+        st.info(tr("assess_login_first"))
+        st.button(tr("step_profile"), on_click=go_to, args=("register",),
+                  key="advisor_go_register", type="primary")
+    else:
+        for kind, label_key in (("coach_summary", "advisor_coach"),
+                                ("study_plan", "advisor_plan")):
+            with st.container(key=f"advisor_block_{kind}"):
+                st.subheader(tr(label_key))
+                try:
+                    history = svc.list_artifacts(sid, kind=kind, limit=10)
+                except ServiceError as e:
+                    show_error(e)
+                    history = []
+                latest = history[0] if history else None
+                gen_col, hist_col = st.columns([4, 1])
+                if gen_col.button(tr("advisor_generate"),
+                                  key=f"advisor_gen_{kind}",
+                                  type="primary" if latest is None
+                                  else "secondary"):
+                    try:
+                        latest = (svc.coach_summary(sid) if kind == "coach_summary"
+                                  else svc.study_plan(sid))
+                    except ServiceError as e:
+                        show_error(e)
+                if latest is None:
+                    st.caption(tr("advisor_no_artifact"))
+                    continue
+                content = latest.get("content") or {}
+                status_key = ("advisor_final"
+                              if latest["validation_status"] == "final"
+                              else "advisor_draft")
+                st.caption(f"{tr(status_key)} · {latest['provider']} · "
+                           f"{latest.get('created_at') or ''}")
+                st.markdown(content.get("narrative") or "")
+                if content.get("llm_error"):
+                    st.caption(f"LLM: {content['llm_error']}")
+                with st.expander(tr("advisor_facts")):
+                    st.json(content.get("facts") or {})
+                if hist_col:
+                    with st.expander(tr("advisor_history")):
+                        for item in history:
+                            st.caption(
+                                f"#{item['artifact_id']} · "
+                                f"{item.get('created_at') or ''} · "
+                                f"{item['generation']} · "
+                                f"{item['validation_status']}")
+
 # ------------------------------------------------------------------- results
 elif page == "results":
     demo_banner()
@@ -1159,6 +1219,17 @@ elif page == "results":
                                    file_name=f"cv-{sid}.md",
                                    mime="text/markdown",
                                    key=f"cv_dl_{sid}")
+                try:
+                    from src.report_pdf import build_cv_pdf
+                    pdf_bytes = build_cv_pdf(
+                        document,
+                        language=latest.get("language") or "en")
+                    st.download_button(tr("cv_download_pdf"), pdf_bytes,
+                                       file_name=f"cv-{sid}.pdf",
+                                       mime="application/pdf",
+                                       key=f"cv_pdf_{sid}")
+                except (ModuleNotFoundError, RuntimeError) as e:
+                    st.caption(f"{tr('pdf_unavailable')}: {e}")
         if st.button(tr("run"), type="primary", key=f"run_assessment_{sid}"):
             try:
                 with st.spinner("..."):

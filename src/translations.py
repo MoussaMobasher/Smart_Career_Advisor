@@ -308,6 +308,21 @@ TEXTS = {
         "occ_no_mapping": "No O*NET mapping for this occupation yet.",
         "occ_hint": "Compared by exact name against O*NET's own hot / in-demand flags.",
         "occ_assessed": "measured", "occ_declared": "self-reported",
+        # ---- P12: advisor page + CV PDF export ----
+        "p_advisor": "AI advisor",
+        "advisor_eyebrow": "Evidence-grounded coaching",
+        "advisor_title": "Your advisor, grounded in your answers",
+        "advisor_description": "Every sentence below is built from your stored "
+                               "evidence. AI may rephrase the wording only — "
+                               "and any AI wording stays a draft until a human "
+                               "reviews it.",
+        "advisor_coach": "Coach summary", "advisor_plan": "Study plan",
+        "advisor_generate": "Generate / refresh",
+        "advisor_no_artifact": "Nothing generated yet — press Generate.",
+        "advisor_final": "Deterministic (final)",
+        "advisor_draft": "AI wording — draft awaiting review",
+        "advisor_facts": "Source facts", "advisor_history": "Artifact history",
+        "cv_download_pdf": "Download CV (PDF)",
     },
     "ar": {
         "app_title": "المستشار المهني الذكي",
@@ -593,6 +608,20 @@ TEXTS = {
         "occ_no_mapping": "لا يوجد ربط O*NET لهذه المهنة بعد.",
         "occ_hint": "المقارنة بالاسم الحرفي مع أعلام O*NET (الأكثر رواجًا/طلبًا).",
         "occ_assessed": "مُقاس", "occ_declared": "تقرير ذاتي",
+        # ---- P12: صفحة المستشار + تصدير PDF للسيرة ----
+        "p_advisor": "المستشار الذكي",
+        "advisor_eyebrow": "إرشاد قائم على الأدلة",
+        "advisor_title": "مستشارك مبني على إجاباتك",
+        "advisor_description": "كل جملة هنا مبنية على أدلك المخزنة. الذكاء "
+                               "الاصطناعي يعيد الصياغة فقط — وأي صياغة منه "
+                               "تبقى مسودة حتى يراجعها بشر.",
+        "advisor_coach": "ملخص المرشد", "advisor_plan": "خطة الدراسة",
+        "advisor_generate": "إنشاء / تحديث",
+        "advisor_no_artifact": "لم يُنشأ شيء بعد — اضغط إنشاء.",
+        "advisor_final": "حتمي (نهائي)",
+        "advisor_draft": "صياغة AI — مسودة بانتظار المراجعة",
+        "advisor_facts": "الأرقام المصدرية", "advisor_history": "سجل الإنتاج",
+        "cv_download_pdf": "تنزيل السيرة (PDF)",
     },
 }
 

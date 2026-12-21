@@ -56,6 +56,7 @@ class CareerService:
         self._recommender = None
         self._assessment = None        # P11: lazy UI facade members
         self._cv_builder = None
+        self._advisor = None           # P12: advisor facade member
         try:
             self._ensure_model()
             self.db.sync_jobs(self.bundle["profiles"], self.bundle["job_counts"])
@@ -213,6 +214,13 @@ class CareerService:
             self._cv_builder = CVBuilder(db=self.db)
         return self._cv_builder
 
+    @property
+    def advisor(self):
+        if self._advisor is None:
+            from src.agent import AdvisorAgent
+            self._advisor = AdvisorAgent(db=self.db)
+        return self._advisor
+
     @staticmethod
     def _wrap(fn, *args, **kwargs):
         try:
@@ -294,6 +302,22 @@ class CareerService:
 
     def get_cv(self, student_id, cv_id):
         return self._wrap(self.cv_builder.get_document, student_id, cv_id)
+
+    # ------------------------------------------------------- advisor (P7)
+    def coach_summary(self, student_id):
+        """Generate + store a coach artifact from the stored evidence."""
+        self.get_student(student_id)
+        return self._wrap(self.advisor.coach_summary, student_id)
+
+    def study_plan(self, student_id):
+        """Generate + store an evidence-backed study plan artifact."""
+        self.get_student(student_id)
+        return self._wrap(self.advisor.study_plan, student_id)
+
+    def list_artifacts(self, student_id, kind=None, limit=50):
+        self.get_student(student_id)
+        return self._wrap(self.advisor.list_artifacts, student_id,
+                          kind=kind, limit=limit)
 
     def run_assessment(self, student_id, top_n=TOP_N):
         student = self.get_student(student_id)
