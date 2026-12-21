@@ -143,11 +143,8 @@ def format_question(row):
 
 
 # ------------------------------------------------------------------- main
-def review(path=DB_PATH, status="draft", key=None, approve=False):
-    """Print the bank + self-check results; optionally approve afterwards.
-
-    Returns {'total', 'with_issues', 'approved'} for CLI/tests.
-    """
+def _query(path, status="all", key=None):
+    """Read every stored question (optionally filtered) as plain dicts."""
     import sqlite3
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
@@ -162,38 +159,109 @@ def review(path=DB_PATH, status="draft", key=None, approve=False):
             sql += (" AND" if "WHERE" in sql else " WHERE") + " question_key LIKE ?"
             args.append(f"%{key}%")
         sql += " ORDER BY question_key"
-        rows = conn.execute(sql, args).fetchall()
-
-        total, with_issues = 0, 0
-        for row in rows:
-            item = dict(row)
-            item["payload"] = _as_dict(row["payload"])
-            item["stem"] = _as_dict(row["stem"])
-            issues = verify_question(item["question_type"], item["payload"])
-            total += 1
-            with_issues += bool(issues)
-            print(format_question(item))
-            if issues:
-                for msg in issues:
-                    print(f"  !! ISSUE: {msg}")
-            else:
-                print("  ok: self-check passed")
-            print("-" * 72)
-
-        approved = 0
-        if approve:
-            if with_issues:
-                print(f"REFUSED: {with_issues} question(s) failed the "
-                      f"self-check; fix them before approving.")
-            else:
-                approved = _approve(path)
-                print(f"approved {approved} question(s) (human review recorded "
-                      f"by running --approve)")
-        print(f"reviewed {total} question(s), {with_issues} with issues")
-        return {"total": total, "with_issues": with_issues,
-                "approved": approved}
+        return [dict(r) for r in conn.execute(sql, args).fetchall()]
     finally:
         conn.close()
+
+
+def collect(path=DB_PATH, status="all", key=None):
+    """Structured, READ-ONLY self-check for UIs (P13): no prints, no writes.
+
+    Returns {'items', 'total', 'with_issues', 'approved', 'by_status'} where
+    each item carries the stored fields plus 'issues' (list), 'ok' and a
+    'printable' human-review block (answer keys included: this is a REVIEW
+    view for admins, never served to test-takers).
+    """
+    items, by_status, with_issues = [], {}, 0
+    for row in _query(path, status=status, key=key):
+        payload = _as_dict(row["payload"])
+        stem = _as_dict(row["stem"])
+        issues = verify_question(row["question_type"], payload)
+        item = {
+            "question_key": row["question_key"],
+            "question_type": row["question_type"],
+            "difficulty": row["difficulty"],
+            "validation_status": row["validation_status"],
+            "source": row.get("source"),
+            "generated_by": row.get("generated_by"),
+            "stem": stem.get("en") or "",
+            "issues": issues,
+            "ok": not issues,
+            "printable": format_question({**row, "payload": payload,
+                                          "stem": stem}),
+        }
+        items.append(item)
+        by_status[row["validation_status"]] = (
+            by_status.get(row["validation_status"], 0) + 1)
+        with_issues += bool(issues)
+    return {"items": items, "total": len(items),
+            "with_issues": with_issues,
+            "approved": by_status.get("approved", 0),
+            "by_status": by_status}
+
+
+def approve_checked(path=DB_PATH, status="draft"):
+    """Two-step approval gate for UIs (mirrors `review --approve`).
+
+    1. self-check every question in `status` (default: the drafts that
+       approve_all would flip);
+    2. REFUSE with ValueError if ANY of them has an issue — nothing is
+       written on refusal;
+    3. only then flip draft -> approved.
+
+    The human step (actually reading the items) stays the caller's job:
+    this never approves on page load, only when explicitly invoked.
+    """
+    rows = _query(path, status=status)
+    bad = []
+    for row in rows:
+        issues = verify_question(row["question_type"], _as_dict(row["payload"]))
+        if issues:
+            bad.append(f"{row['question_key']}: {issues[0]}")
+    if bad:
+        raise ValueError(
+            f"REFUSED: {len(bad)} question(s) failed the self-check; fix "
+            f"them before approving ({'; '.join(bad[:3])})")
+    from src.seed import approve_all
+    approved = approve_all(path)
+    return {"approved": approved, "checked": len(rows), "with_issues": 0}
+
+
+def review(path=DB_PATH, status="draft", key=None, approve=False):
+    """Print the bank + self-check results; optionally approve afterwards.
+
+    Returns {'total', 'with_issues', 'approved'} for CLI/tests.
+    """
+    rows = _query(path, status=status, key=key)
+
+    total, with_issues = 0, 0
+    for row in rows:
+        item = dict(row)
+        item["payload"] = _as_dict(row["payload"])
+        item["stem"] = _as_dict(row["stem"])
+        issues = verify_question(item["question_type"], item["payload"])
+        total += 1
+        with_issues += bool(issues)
+        print(format_question(item))
+        if issues:
+            for msg in issues:
+                print(f"  !! ISSUE: {msg}")
+        else:
+            print("  ok: self-check passed")
+        print("-" * 72)
+
+    approved = 0
+    if approve:
+        if with_issues:
+            print(f"REFUSED: {with_issues} question(s) failed the "
+                  f"self-check; fix them before approving.")
+        else:
+            approved = _approve(path)
+            print(f"approved {approved} question(s) (human review recorded "
+                  f"by running --approve)")
+    print(f"reviewed {total} question(s), {with_issues} with issues")
+    return {"total": total, "with_issues": with_issues,
+            "approved": approved}
 
 
 def _approve(path):

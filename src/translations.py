@@ -323,6 +323,31 @@ TEXTS = {
         "advisor_draft": "AI wording — draft awaiting review",
         "advisor_facts": "Source facts", "advisor_history": "Artifact history",
         "cv_download_pdf": "Download CV (PDF)",
+        # ---- P13: question-bank review gate (admin UI) ----
+        "review_heading": "Question bank review",
+        "review_hint": "Automated self-check runs each stored answer through "
+                       "its own grader (same checks as `python -m src.review`). "
+                       "Approval stays two-step: the check must pass AND a "
+                       "human must confirm they read the items.",
+        "review_filter": "Show",
+        "review_status_all": "All questions",
+        "review_status_draft": "Draft (pending)",
+        "review_status_approved": "Approved",
+        "review_run": "Run self-check",
+        "review_never_run": "Not checked yet — press “Run self-check”.",
+        "review_total": "Questions", "review_issues": "With issues",
+        "review_approved_count": "Approved",
+        "review_qkey": "Key", "review_qtype": "Type",
+        "review_difficulty": "Difficulty", "review_status_col": "Status",
+        "review_check": "Self-check", "review_issues_col": "Issues",
+        "review_items": "Full items for reading (answer keys included)",
+        "review_blocked": "Approval is blocked: fix the failing items first "
+                          "(nothing was changed).",
+        "review_confirm": "I have read the items above and they are sound",
+        "review_approve": "Approve (draft → approved)",
+        "review_approved": "Approved",
+        "review_refused": "Approval refused — the self-check found issues "
+                          "(nothing was changed).",
     },
     "ar": {
         "app_title": "المستشار المهني الذكي",
@@ -622,6 +647,30 @@ TEXTS = {
         "advisor_draft": "صياغة AI — مسودة بانتظار المراجعة",
         "advisor_facts": "الأرقام المصدرية", "advisor_history": "سجل الإنتاج",
         "cv_download_pdf": "تنزيل السيرة (PDF)",
+        # ---- P13: بوابة مراجعة بنك الأسئلة (واجهة المسؤول) ----
+        "review_heading": "مراجعة بنك الأسئلة",
+        "review_hint": "الفحص الذاتي يمرّر كل إجابة مخزنة على مُقيِّمها "
+                       "(نفس فحوصات `python -m src.review`). الاعتماد "
+                       "خطوتان: الفحص ينجح + مراجَع بشري يؤكد قراءته للبنود.",
+        "review_filter": "عرض",
+        "review_status_all": "كل الأسئلة",
+        "review_status_draft": "مسودة (بانتظار المراجعة)",
+        "review_status_approved": "معتمد",
+        "review_run": "تشغيل الفحص الذاتي",
+        "review_never_run": "لم يُفحص بعد — اضغط «تشغيل الفحص الذاتي».",
+        "review_total": "الأسئلة", "review_issues": "بمشكلات",
+        "review_approved_count": "المعتمدة",
+        "review_qkey": "المفتاح", "review_qtype": "النوع",
+        "review_difficulty": "الصعوبة", "review_status_col": "الحالة",
+        "review_check": "الفحص الذاتي", "review_issues_col": "المشكلات",
+        "review_items": "البنود كاملة للقراءة (مع مفاتيح الإجابة)",
+        "review_blocked": "الاعتماد موقوف: عالج البنود المتعثّرة أولًا "
+                          "(لم يتغيّر شيء).",
+        "review_confirm": "قرأت البنود أعلاه وهي صحيحة",
+        "review_approve": "اعتماد (مسودة → معتمد)",
+        "review_approved": "تم الاعتماد",
+        "review_refused": "رُفض الاعتماد — الفحص الذاتي وجد مشكلات "
+                          "(لم يتغيّر شيء).",
     },
 }
 

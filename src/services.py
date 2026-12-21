@@ -319,6 +319,24 @@ class CareerService:
         return self._wrap(self.advisor.list_artifacts, student_id,
                           kind=kind, limit=limit)
 
+    # --------------------------------------------------- review gate (P13)
+    def review_bank(self, status="all", key=None):
+        """Read-only structured self-check over the question bank (admin UI).
+
+        Runs the SAME deterministic verify_question checks as the CLI tool;
+        never writes anything.
+        """
+        from src.review import collect
+        return self._wrap(collect, self.db.path, status=status, key=key)
+
+    def approve_bank(self, status="draft"):
+        """Two-step gate: self-check first, flip draft -> approved only if
+        every item passes. Raises ServiceError on any issue (nothing is
+        written on refusal). The human-confirmation step lives in the UI.
+        """
+        from src.review import approve_checked
+        return self._wrap(approve_checked, self.db.path, status=status)
+
     def run_assessment(self, student_id, top_n=TOP_N):
         student = self.get_student(student_id)
         # P8: evidence-based levels override self-reported ones for assessed

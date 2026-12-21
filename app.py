@@ -1757,6 +1757,7 @@ elif page == "admin":
                             width="stretch")
         if svc.model_ready:
             st.subheader(tr("model_perf"))
+            ov = svc.overview()   # only the home branch defines it; admin must not depend on it
             st.caption((f"{tr('data_source')}: {svc.bundle.get('data_source')} · {ov['evaluation_method']}"
                         if ov["evaluation_available"] else tr("eval_missing")))
             mt = pd.DataFrame(svc.bundle.get("eval_metrics", svc.bundle["metrics"]))
@@ -1783,6 +1784,70 @@ elif page == "admin":
                 st.plotly_chart(analysis.heatmap_fig(df, lang), width="stretch")
             except FileNotFoundError:
                 pass
+
+        # ---- P13: question-bank review gate (UI over src/review.py)
+        st.subheader(tr("review_heading"))
+        st.caption(tr("review_hint"))
+        flash = st.session_state.pop("review_flash", None)
+        if flash:
+            st.success(flash)
+        rr1, rr2 = st.columns([3, 1])
+        review_status = rr1.selectbox(
+            tr("review_filter"), ["all", "draft", "approved"],
+            key="review_status_filter",
+            format_func=lambda s: tr(f"review_status_{s}"))
+        if rr2.button(tr("review_run"), key="review_run_btn",
+                      type="primary"):
+            try:
+                st.session_state["review_result"] = svc.review_bank(
+                    status=review_status)
+            except ServiceError as e:
+                show_error(e)
+        result = st.session_state.get("review_result")
+        if result is None:
+            st.caption(tr("review_never_run"))
+        else:
+            rc1, rc2, rc3 = st.columns(3)
+            rc1.metric(tr("review_total"), result["total"])
+            rc2.metric(tr("review_issues"), result["with_issues"])
+            rc3.metric(tr("review_approved_count"), result["approved"])
+            table = pd.DataFrame({
+                tr("review_qkey"): [i["question_key"] for i in result["items"]],
+                tr("review_qtype"): [i["question_type"]
+                                     for i in result["items"]],
+                tr("review_difficulty"): [i["difficulty"]
+                                          for i in result["items"]],
+                tr("review_status_col"): [i["validation_status"]
+                                          for i in result["items"]],
+                tr("review_check"): ["✅" if i["ok"] else "❌"
+                                     for i in result["items"]],
+                tr("review_issues_col"): ["; ".join(i["issues"])
+                                          for i in result["items"]],
+            })
+            st.dataframe(table, width="stretch", hide_index=True)
+            with st.expander(tr("review_items")):
+                for item in result["items"]:
+                    st.code(item["printable"], language=None)
+            if result["with_issues"]:
+                st.error(tr("review_blocked"))
+            else:
+                # two-step gate: automated self-check (done) + a human
+                # explicitly confirming they READ the items
+                confirmed = st.checkbox(tr("review_confirm"),
+                                        key="review_confirm_box")
+                if st.button(tr("review_approve"), key="review_approve_btn",
+                             type="primary", disabled=not confirmed):
+                    try:
+                        outcome = svc.approve_bank()
+                        st.session_state.pop("review_result", None)
+                        st.session_state["review_flash"] = (
+                            f"{tr('review_approved')}: "
+                            f"{outcome['approved']}")
+                        st.rerun()
+                    except ServiceError as e:
+                        st.error(tr("review_refused"))
+                        st.caption(str(e))
+
         st.subheader(tr("all_students"))
         students = svc.db.list_students()
         if students:
