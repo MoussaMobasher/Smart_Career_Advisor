@@ -51,6 +51,11 @@ class TestRuleV1Pure(unittest.TestCase):
         self.assertEqual(level_for(6, 5, 4), "intermediate")   # acc 0.833
         self.assertEqual(level_for(6, 6, 4), "advanced")       # acc 1.0
 
+    def test_advanced_needs_three_items(self):
+        # P14 calibration: a top-level claim from two answers is over-claiming
+        self.assertEqual(level_for(2, 2, 4), "intermediate")
+        self.assertEqual(level_for(3, 3, 3), "advanced")
+
     def test_confidence_prefers_clear_signals_and_more_items(self):
         clear_many = confidence_for(9, 9, 1.0)
         ambiguous_few = confidence_for(3, 2, 1.0)

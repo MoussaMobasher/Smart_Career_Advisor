@@ -7,9 +7,16 @@ rule: the AI never owns proficiency). It converts stored evidence only:
               evidence_coverage, method='rule_v1')
 
 Honest classification (docs/research/SOURCES.md -> experimental): the numeric
-thresholds below are DRAFT assumptions pending item analysis and expert review
-(P13). They are versioned through `method` so a future rule_v2 can coexist
-with rows produced by rule_v1.
+thresholds were DRAFT assumptions until Phase P14, which calibrated them with
+the deterministic invariant harness in `src/calibration.py` (exhaustive grid
+over n x correct x max_difficulty + boundary table + honest empirical path).
+The calibration found and fixed one over-claim: 'advanced' was reachable from
+2 correct answers -> MIN_ADVANCED_EVIDENCE now requires >= 3 items. Applied
+while rule_v1 was still draft and BEFORE any skill_proficiency row existed
+(verified 0 rows), so the version string stays rule_v1; any FUTURE threshold
+change must ship as rule_v2 (rows coexist by `method`). They are versioned
+through `method` so a future rule_v2 can coexist with rows produced by
+rule_v1.
 
 Invariants:
   * no evidence -> no row (a level is never invented)
@@ -29,8 +36,10 @@ RULE_VERSION = "rule_v1"
 LEVEL_ORDER = ["beginner", "developing", "intermediate", "advanced"]
 INSUFFICIENT = "insufficient_evidence"
 
-# ---- experimental thresholds (draft until P13 calibration) ----
+# ---- calibrated thresholds (P14: validated by src/calibration.py) ----
 MIN_EVIDENCE = 2             # answered items needed for any level label
+MIN_ADVANCED_EVIDENCE = 3    # P14: 'advanced' needs >= 3 items (calibration
+                             # found 2 correct answers could claim it)
 FULL_SUB_SKILL_COVERAGE = 3  # items == full coverage of one sub-skill
 SKILL_COVERAGE_FLOOR = 0.34  # rollup needs >= ~1/3 of sub-skills evidenced
 BAND_ADVANCED = 0.85
@@ -64,6 +73,8 @@ def level_for(n, correct, max_difficulty):
     if n < MIN_EVIDENCE:
         return INSUFFICIENT
     lvl = band(correct / n)
+    if lvl == "advanced" and n < MIN_ADVANCED_EVIDENCE:
+        lvl = "intermediate"          # P14 calibration: thin evidence
     cap = _cap_for_max_difficulty(max_difficulty)
     return lvl if LEVEL_ORDER.index(lvl) <= LEVEL_ORDER.index(cap) else cap
 
@@ -114,6 +125,8 @@ def compute_from_rows(rows, total_sub_skills):
         skill_level = INSUFFICIENT
     else:
         lvl = band(acc)
+        if lvl == "advanced" and total_n < MIN_ADVANCED_EVIDENCE:
+            lvl = "intermediate"      # P14 calibration: same rule as rollup
         cap = _cap_for_max_difficulty(max_d)
         skill_level = lvl if LEVEL_ORDER.index(lvl) <= LEVEL_ORDER.index(cap) else cap
 
