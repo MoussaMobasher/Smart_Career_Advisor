@@ -63,7 +63,7 @@ try:
 except Exception:
     APP_THEME = "light"
 
-PAGES = ["home", "journey", "results", "roadmap", "admin"]
+PAGES = ["home", "journey", "assess", "results", "roadmap", "admin"]
 
 
 @st.cache_resource
@@ -134,6 +134,7 @@ NAV_ICONS = {
     "roadmap": "route", "admin": "admin_panel_settings",
     "register": "person_add", "skills": "psychology", "interests": "interests",
     "plan": "route", "paths": "explore", "dashboard": "dashboard",
+    "assess": "quiz",
 }
 
 
@@ -862,6 +863,201 @@ elif page == "interests":
                 except ServiceError as e:
                     show_error(e)
 
+# ------------------------------------------------------------------ assess
+elif page == "assess":
+    # P11: evidence-based skill test UI. The engine (src/assessment.py) stays
+    # authoritative: this page only collects answers and renders feedback.
+    demo_banner()
+    st.markdown(
+        f"""<section class="results-page-hero" dir="{'rtl' if lang == 'ar' else 'ltr'}">
+          <span class="section-kicker">{escape(tr('assess_eyebrow'))}</span>
+          <h1>{escape(tr('assess_title'))}</h1><p>{escape(tr('assess_description'))}</p></section>""",
+        unsafe_allow_html=True,
+    )
+    sid = current_student()
+    if not sid:
+        st.info(tr("assess_login_first"))
+        st.button(tr("step_profile"), on_click=go_to, args=("register",),
+                  key="assess_go_register", type="primary")
+    else:
+        st.session_state.setdefault("assess_step", "intro")
+        st.session_state.setdefault("assess_session_id", None)
+        st.session_state.setdefault("assess_pool", None)
+        st.session_state.setdefault("assess_q", None)
+        st.session_state.setdefault("assess_fb", None)
+        step = st.session_state.assess_step
+
+        def _start_or_resume(session_id, pool=None):
+            st.session_state.assess_session_id = session_id
+            st.session_state.assess_pool = pool
+            st.session_state.assess_q = None
+            st.session_state.assess_fb = None
+            st.session_state.assess_step = "quiz"
+            st.rerun()
+
+        if step == "intro":
+            running = [t_ for t_ in svc.list_tests(sid)
+                       if t_["status"] == "in_progress"]
+            if running and not st.session_state.assess_session_id:
+                st.info(tr("assess_leave_note"))
+                if st.button(tr("assess_resume"), key="assess_resume_btn",
+                             type="primary"):
+                    _start_or_resume(running[-1]["id"])
+            with st.container(key="assess_howto"):
+                st.markdown(f"### {tr('assess_how_title')}")
+                st.caption(tr("assess_how_body"))
+            mode = st.radio(
+                tr("assess_mode"), ["fixed", "adaptive"],
+                format_func=lambda m: tr("assess_mode_" + m),
+                key=f"assess_mode_{sid}", horizontal=True)
+            if st.button(tr("assess_start"), key="assess_start_btn",
+                         type="primary", width="stretch"):
+                try:
+                    res = svc.start_test(sid, mode=mode)
+                    _start_or_resume(res["session_id"], res.get("pool_size"))
+                except ServiceError as e:
+                    show_error(e)
+
+        elif step == "quiz":
+            session_id = st.session_state.assess_session_id
+            q = st.session_state.assess_q
+            if q is None:                       # fetch EXACTLY once per question
+                try:
+                    q = svc.next_question(session_id)
+                except ServiceError as e:
+                    show_error(e)
+                    q = None
+                if q is None:                   # pool exhausted -> finish
+                    try:
+                        svc.finish_test(session_id)
+                    except ServiceError as e:
+                        show_error(e)
+                    st.session_state.assess_step = "done"
+                    st.rerun()
+                st.session_state.assess_q = q
+                st.rerun()
+
+            pool = st.session_state.assess_pool
+            prog_col, leave_col = st.columns([5, 1], vertical_alignment="center")
+            prog_col.caption(tr("assess_progress").format(
+                pos=q["position"], pool=pool if pool else "?"))
+            if leave_col.button(tr("assess_leave"), key="assess_leave_btn"):
+                st.session_state.assess_step = "intro"
+                st.session_state.assess_q = None
+                st.session_state.assess_fb = None
+                st.rerun()
+            st.progress(min(1.0, q["position"] / max(1, int(pool or q["position"]))))
+            st.caption(tr("assess_question_meta").format(
+                d=q["difficulty"], sub=q["sub_skill_key"]))
+            st.info(tr("assess_single_attempt"))
+            st.markdown(q["stem"].get("en") or "")
+
+            payload = q["payload"]
+            answer = None
+            if q["question_type"] == "mcq":
+                options = payload.get("options") or []
+                ids = [o["id"] for o in options]
+                labels = {o["id"]: f"{o['id']}) {o.get('text', '')}"
+                          for o in options}
+                picked = st.radio(tr("assess_question_meta").format(
+                    d=q["difficulty"], sub=q["sub_skill_key"]),
+                    ids, format_func=lambda i: labels[i],
+                    key=f"assess_mcq_{q['question_id']}",
+                    label_visibility="collapsed")
+                answer = picked
+            elif q["question_type"] == "code_output":
+                st.code(payload.get("code", ""), language="python")
+                answer = st.text_input(
+                    tr("assess_predict"),
+                    key=f"assess_out_{q['question_id']}")
+            else:                               # coding / debug
+                starter = payload.get("starter") or ""
+                if starter:
+                    st.caption(tr("assess_starter"))
+                    st.code(starter, language="python")
+                st.caption(tr("assess_hidden_tests"))
+                answer = st.text_area(
+                    tr("assess_write_code"),
+                    key=f"assess_code_{q['question_id']}", height=220)
+
+            fb = st.session_state.assess_fb
+            if fb is None:
+                if st.button(tr("assess_submit"), key="assess_submit_btn",
+                             type="primary"):
+                    text = "" if answer is None else str(answer)
+                    if not text.strip():
+                        st.warning(tr("assess_single_attempt"))
+                    else:
+                        try:
+                            fb = svc.answer_question(session_id,
+                                                     q["question_id"], text)
+                            st.session_state.assess_fb = fb
+                            for k in (f"assess_mcq_{q['question_id']}",
+                                      f"assess_out_{q['question_id']}",
+                                      f"assess_code_{q['question_id']}"):
+                                st.session_state.pop(k, None)
+                            st.rerun()
+                        except ServiceError as e:
+                            show_error(e)
+            else:
+                (st.success if fb["is_correct"] else st.error)(
+                    tr("assess_correct") if fb["is_correct"]
+                    else tr("assess_incorrect"))
+                st.caption(f"{tr('assess_scored')}: {fb['score'] * 100:.0f}%")
+                feedback = fb.get("feedback") or {}
+                if not fb["is_correct"] and feedback.get("correct_answer"):
+                    st.markdown(f"**{tr('assess_correct_answer')}:** "
+                                f"`{feedback['correct_answer']}`")
+                if feedback.get("explanation"):
+                    st.caption(str(feedback["explanation"]))
+                if st.button(tr("assess_next"), key="assess_next_btn",
+                             type="primary"):
+                    st.session_state.assess_q = None
+                    st.session_state.assess_fb = None
+                    st.rerun()
+
+        elif step == "done":
+            report = svc.test_report(st.session_state.assess_session_id)
+            st.success(tr("assess_done_title"))
+            accuracy = report.get("accuracy")
+            accuracy_pct = f"{accuracy * 100:.0f}%" if isinstance(
+                accuracy, (int, float)) else "-"
+            st.markdown(
+                "### " + tr("assess_done_summary").format(
+                    correct=report.get("correct", 0),
+                    answered=report.get("answered", 0),
+                    accuracy=accuracy_pct))
+            st.caption(tr("assess_done_profile"))
+            rows = report.get("by_sub_skill") or []
+            if rows:
+                table = []
+                for r in rows:
+                    acc = r.get("accuracy")
+                    table.append({
+                        "sub_skill": r["sub_skill_key"],
+                        tr("ev_answered"): r.get("answered", 0),
+                        tr("ev_correct"): r.get("correct", 0),
+                        "accuracy": (f"{acc * 100:.0f}%"
+                                     if isinstance(acc, (int, float)) else "-"),
+                    })
+                st.dataframe(table, width="stretch", hide_index=True)
+            done_col, retake_col = st.columns(2)
+            if done_col.button(tr("assess_finish"), key="assess_done_results",
+                               type="primary", width="stretch"):
+                for k in ("assess_session_id", "assess_q", "assess_fb",
+                          "assess_pool"):
+                    st.session_state.pop(k, None)
+                st.session_state.assess_step = "intro"
+                go_to("results")
+                st.rerun()
+            if retake_col.button(tr("assess_retake"), key="assess_done_retake",
+                                 width="stretch"):
+                for k in ("assess_session_id", "assess_q", "assess_fb",
+                          "assess_pool"):
+                    st.session_state.pop(k, None)
+                st.session_state.assess_step = "intro"
+                st.rerun()
+
 # ------------------------------------------------------------------- results
 elif page == "results":
     demo_banner()
@@ -873,6 +1069,96 @@ elif page == "results":
     )
     sid = current_student()
     if sid:
+        # ---- P11: measured skill profile (P6) — deterministic, never claimed
+        try:
+            prof_data = svc.skill_profile(sid)
+        except ServiceError as e:
+            show_error(e)
+            prof_data = None
+        if prof_data:
+            with st.container(key="skill_profile_block"):
+                st.subheader(tr("skill_profile_title"))
+                st.caption(tr("skill_profile_desc"))
+                profile = prof_data.get("profile") or {}
+                evidence = prof_data.get("evidence") or {}
+                names = prof_data.get("sub_skill_names") or {}
+                subs = profile.get("sub_skills") or []
+                overall = profile.get("skill")
+                if not overall and not any(
+                        s.get("level_label") not in (None, "insufficient_evidence")
+                        for s in subs):
+                    st.info(tr("no_evidence"))
+                else:
+                    head_cols = st.columns([1.2, 4], vertical_alignment="center")
+                    level_key = "level_" + (overall or {}).get(
+                        "level_label", "insufficient_evidence")
+                    head_cols[0].metric(tr("overall_level"), tr(level_key))
+                    ev_cols = st.columns(4)
+                    ev_cols[0].metric(tr("ev_sessions"),
+                                      evidence.get("sessions_completed", 0))
+                    ev_cols[1].metric(tr("ev_answered"),
+                                      evidence.get("questions_answered", 0))
+                    ev_cols[2].metric(tr("ev_correct"),
+                                      evidence.get("questions_correct", 0))
+                    ev_cols[3].metric(tr("ev_max_difficulty"),
+                                      evidence.get("max_difficulty") or "-")
+                    table = []
+                    for s in subs:
+                        level = s.get("level_label")
+                        measured = level in ("beginner", "developing",
+                                             "intermediate", "advanced")
+                        table.append({
+                            "Sub-skill": f"{names.get(s.get('sub_skill_key'), s.get('sub_skill_key'))} ({s.get('sub_skill_key')})",
+                            tr("level_label"): tr("level_" + level) if level else "-",
+                            tr("score_label"): (f"{s.get('score', 0) * 100:.0f}%"
+                                                if measured else "-"),
+                            tr("confidence_label"):
+                                f"{(s.get('confidence') or 0) * 100:.0f}%",
+                            tr("coverage_label"):
+                                f"{(s.get('evidence_coverage') or 0) * 100:.0f}%",
+                        })
+                    st.dataframe(table, width="stretch", hide_index=True)
+                    st.caption(f"{tr('evidence_title')}: "
+                               f"{evidence.get('questions_answered', 0)} × "
+                               f"{tr('ev_answered')} · "
+                               f"rule_v1")
+
+        # ---- P9: evidence-based CV (build + preview + download)
+        with st.container(key="cv_block"):
+            st.subheader(tr("cv_heading"))
+            cv_lang_col, cv_target_col, cv_btn_col = st.columns([1, 2, 1])
+            cv_lang = cv_lang_col.selectbox(
+                tr("cv_language"), ["ar", "en"], key=f"cv_lang_{sid}",
+                format_func=lambda x: "العربية" if x == "ar" else "English")
+            cv_target = cv_target_col.text_input(
+                tr("cv_target_job"), key=f"cv_target_{sid}")
+            if cv_btn_col.button(tr("cv_build"), key=f"cv_build_{sid}",
+                                 type="primary"):
+                try:
+                    svc.build_cv(sid, target_job=cv_target.strip() or None,
+                                 language=cv_lang)
+                    st.success(tr("cv_generated"))
+                except ServiceError as e:
+                    show_error(e)
+            try:
+                cv_docs = svc.list_cvs(sid)
+            except ServiceError as e:
+                show_error(e)
+                cv_docs = []
+            if not cv_docs:
+                st.caption(tr("cv_empty"))
+            else:
+                latest = cv_docs[0]
+                status_key = ("cv_status_final"
+                              if latest["validation_status"] == "final"
+                              else "cv_status_draft")
+                st.caption(f"{tr(status_key)} · {latest['created_at']}")
+                document = (latest.get("content") or {}).get("document", "")
+                st.text(document)
+                st.download_button(tr("cv_download"), document,
+                                   file_name=f"cv-{sid}.md",
+                                   mime="text/markdown",
+                                   key=f"cv_dl_{sid}")
         if st.button(tr("run"), type="primary", key=f"run_assessment_{sid}"):
             try:
                 with st.spinner("..."):
@@ -1080,6 +1366,62 @@ elif page == "paths":
                         unsafe_allow_html=True,
                     )
             st.caption(f"{tr('paths_shared_skills')}: " + (", ".join(sorted(shared)) or "—"))
+
+    # ---- P11: occupation brief (P10) — tasks / essential skills / tool gap
+    with st.container(key="occupation_brief_block"):
+        st.markdown(f"### {tr('occ_heading')}")
+        mapping = svc.career_intel.mapping
+        if not mapping:
+            st.caption(tr("occ_no_mapping"))
+        elif not sid:
+            st.info(tr("assess_login_first"))
+        else:
+            titles = sorted((m.get("our_title") or key
+                             for key, m in mapping.items()), key=str.lower)
+            pick = st.selectbox(tr("occ_heading"), titles,
+                                key=f"occ_pick_{sid_for_key}")
+            try:
+                brief = svc.occupation_brief(sid, pick)
+            except ServiceError as e:
+                show_error(e)
+                brief = None
+            if brief:
+                occ = brief["occupation"]
+                st.markdown(f"**{occ.get('onet_title') or pick}** · "
+                            f"`{brief['soc_code']}` · {occ.get('confidence') or '-'}")
+                if occ.get("description"):
+                    st.caption(occ["description"])
+                task_col, skill_col = st.columns(2, gap="large")
+                with task_col:
+                    st.caption(f"**{tr('occ_tasks')}**")
+                    for i, task in enumerate(brief.get("tasks") or [], 1):
+                        st.markdown(f"{i}. {task}")
+                with skill_col:
+                    st.caption(f"**{tr('occ_essential')}**")
+                    ess = brief.get("essential_skills") or []
+                    if ess:
+                        st.dataframe(
+                            [{"skill": s["name"],
+                              tr("score_label"): s.get("importance"),
+                              tr("level_label"): s.get("level")}
+                             for s in ess],
+                            width="stretch", hide_index=True)
+                gap = brief.get("technology_gap") or {}
+                st.markdown(f"**{tr('occ_gap_title')}** · "
+                            f"{tr('occ_demanded')}: {gap.get('required_count', 0)}")
+                matched = gap.get("matched") or []
+                if matched:
+                    chips = " ".join(
+                        f"<span>{escape(m['tool'])} "
+                        f"({escape(tr('occ_' + m['source']))}: {m['level']})</span>"
+                        for m in matched)
+                    st.markdown(f"{tr('occ_matched')}: <div class='career-card-skill-list'>"
+                                f"{chips}</div>", unsafe_allow_html=True)
+                missing = gap.get("missing") or []
+                if missing:
+                    with st.expander(f"{tr('occ_missing')} ({len(missing)})"):
+                        st.caption(", ".join(missing))
+                st.caption(tr("occ_hint"))
 
 # ---------------------------------------------------------------------- plan
 elif page == "plan":

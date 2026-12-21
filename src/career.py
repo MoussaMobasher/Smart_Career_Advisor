@@ -79,6 +79,7 @@ def load_occupation_mapping(path=OCCUPATION_MAPPING):
             if not code or not title:
                 continue
             out[normalize_title(title)] = {
+                "our_title": title,                 # display name for the UI
                 "onet_soc_code": code,
                 "onet_title": (row.get("onet_title") or "").strip(),
                 "confidence": (row.get("confidence") or "").strip(),

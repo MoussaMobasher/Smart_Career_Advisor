@@ -111,6 +111,24 @@ satisfies `sql`); matched tools carry `source='assessed'` (measured level) or
 `source='declared'` (self-report). Usage limits documented in
 `docs/research/SOURCES.md §5`.
 
+**Implemented (P11):** the Streamlit UI now covers the whole evidence chain.
+New top-level page **Skill test** (`app.py`, `assess` step machine: intro →
+quiz → done): one attempt per question, the current question is fetched
+EXACTLY once per display (`get_next_question` inserts an asked-row, so the
+page caches it in session state), all four gradable types render (mcq radio /
+predicted-output input / code area with starter), feedback reveals the stored
+correct answer only after submission, and the session resumes after leaving.
+The **Results** page gained a measured *Skill profile* block (P6 levels +
+evidence counters from `CareerService.skill_profile`) and a *CV from evidence*
+block (P9 build/preview/download, ar/en). The **Career paths** page gained the
+*Occupation brief* (P10 tasks / essential skills / tool gap, 30 mapped
+titles). New thin facade methods in `src/services.py` only translate
+`ValueError`→`ServiceError` — grading and scoring stay in their engines
+(`tests/test_ui_facade.py`, 13 tests). Verified headlessly with
+`streamlit.testing.v1.AppTest`: every page renders without exception and a
+full 31-question session was driven through the real widgets (throwaway
+student, DB restored to baseline afterwards).
+
 ---
 
 ## 3. Proficiency Scale (DRAFT — experimental until calibrated)

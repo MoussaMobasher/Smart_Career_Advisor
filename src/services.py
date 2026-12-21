@@ -54,6 +54,8 @@ class CareerService:
         self.occupation_intel = OccupationIntel()  # P10: tasks/skills/gaps
         self._bundle = bundle
         self._recommender = None
+        self._assessment = None        # P11: lazy UI facade members
+        self._cv_builder = None
         try:
             self._ensure_model()
             self.db.sync_jobs(self.bundle["profiles"], self.bundle["job_counts"])
@@ -190,6 +192,108 @@ class CareerService:
             "technology_gap": gap,
             "onet_files_available": intel.available,
         }
+
+    # ---------------------------------------------------- P11 UI facade
+    # Thin, UI-facing wrappers over the assessment / CV layers. They only
+    # translate ValueError into ServiceError (the UI's error channel) and
+    # never grade, score or decide anything themselves - the deterministic
+    # engines stay the single source of truth.
+
+    @property
+    def assessment(self):
+        if self._assessment is None:
+            from src.assessment import AssessmentService   # lazy: heavy import
+            self._assessment = AssessmentService(db=self.db)
+        return self._assessment
+
+    @property
+    def cv_builder(self):
+        if self._cv_builder is None:
+            from src.cv_builder import CVBuilder
+            self._cv_builder = CVBuilder(db=self.db)
+        return self._cv_builder
+
+    @staticmethod
+    def _wrap(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except ValueError as e:
+            raise ServiceError(str(e)) from e
+
+    # -------------------------------------------------------- testing (P4)
+    def start_test(self, student_id, mode="fixed"):
+        self.get_student(student_id)
+        return self._wrap(self.assessment.start_session, student_id, mode=mode)
+
+    def next_question(self, session_id):
+        return self._wrap(self.assessment.get_next_question, session_id)
+
+    def answer_question(self, session_id, question_id, answer_text):
+        return self._wrap(self.assessment.submit_answer, session_id,
+                          question_id, answer_text)
+
+    def finish_test(self, session_id):
+        return self._wrap(self.assessment.complete_session, session_id)
+
+    def test_report(self, session_id):
+        return self._wrap(self.assessment.get_report, session_id)
+
+    def list_tests(self, student_id):
+        self.get_student(student_id)
+        return self.assessment.list_sessions(student_id)
+
+    # -------------------------------------------- proficiency profile (P6)
+    def skill_profile(self, student_id):
+        """Read-only P6 view for the UI: measured levels + evidence counters.
+
+        `sub_skills` keeps EVERY sub-skill (including those with no evidence)
+        so the UI can show 'not assessed yet' honestly instead of hiding it.
+        """
+        self.get_student(student_id)
+        with self.db.conn() as c:
+            profile = get_profile(c, student_id, "SK-PYTHON")
+            skill = c.execute(
+                "SELECT id FROM framework_skills WHERE skill_key='SK-PYTHON' "
+                "ORDER BY id DESC LIMIT 1").fetchone()
+            names, counters = {}, {
+                "sessions_completed": 0, "questions_answered": 0,
+                "questions_correct": 0, "max_difficulty": None}
+            if skill:
+                names = dict(c.execute(
+                    "SELECT sub_skill_key, name FROM sub_skills WHERE skill_id=?",
+                    (skill["id"],)))
+                row = c.execute(
+                    "SELECT (SELECT COUNT(*) FROM test_sessions "
+                    "         WHERE student_id=? AND skill_id=? "
+                    "           AND status='completed') AS sessions,"
+                    "       COUNT(sq.id) AS answered,"
+                    "       COALESCE(SUM(sq.is_correct), 0) AS correct,"
+                    "       MAX(sq.asked_difficulty) AS max_difficulty "
+                    "FROM session_questions sq "
+                    "JOIN test_sessions ts ON ts.id = sq.session_id "
+                    "WHERE ts.student_id=? AND ts.skill_id=? "
+                    "  AND sq.answered_at IS NOT NULL",
+                    (student_id, skill["id"],
+                     student_id, skill["id"])).fetchone()
+                counters = {"sessions_completed": row["sessions"],
+                            "questions_answered": row["answered"],
+                            "questions_correct": row["correct"],
+                            "max_difficulty": row["max_difficulty"]}
+        return {"profile": profile, "sub_skill_names": names,
+                "evidence": counters}
+
+    # ------------------------------------------------------------ CV (P9)
+    def build_cv(self, student_id, target_job=None, language=None):
+        self.get_student(student_id)
+        return self._wrap(self.cv_builder.build, student_id,
+                          target_job=target_job, language=language)
+
+    def list_cvs(self, student_id):
+        self.get_student(student_id)
+        return self.cv_builder.list_documents(student_id)
+
+    def get_cv(self, student_id, cv_id):
+        return self._wrap(self.cv_builder.get_document, student_id, cv_id)
 
     def run_assessment(self, student_id, top_n=TOP_N):
         student = self.get_student(student_id)
