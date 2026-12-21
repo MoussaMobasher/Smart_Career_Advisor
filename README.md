@@ -20,10 +20,10 @@
    `python -m src.review` → اقرأ المخرجات → `python -m src.review --approve`
 7. شغّل التطبيق:
    `python -m streamlit run app.py`
-8. الاختبارات (246):
+8. الاختبارات (255):
    `python -m unittest discover -s tests -t . -v`
 
-## مراحل المنصة (P1–P11)
+## مراحل المنصة (P1–P12)
 
 | # | المرحلة | الملف الرئيسي |
 |---|---|---|
@@ -38,6 +38,7 @@
 | P9 | سيرة ذاتية ثنائية اللغة من الأدلة | `src/cv_builder.py` |
 | P10 | مهام المهنة + فجوة الأدوات (O*NET) | `src/job_integration.py` |
 | P11 | واجهة الاختبار/الملف/الـ CV/ملخص المهنة | `app.py` |
+| P12 | صفحة المستشار + تصدير CV → PDF | `app.py`, `src/report_pdf.py` |
 
 ## شكل الـ Dataset المطلوب
 
@@ -55,7 +56,7 @@
 ## الهيكل
 
 ```
-app.py               واجهة Streamlit (اختبار + نتائج + مسارات + CV)
+app.py               واجهة Streamlit (اختبار + نتائج + مستشار + مسارات + CV)
 run_pipeline.py      تنظيف + تحليل + تدريب بأمر واحد
 config.py            الإعدادات وحدود تنظيف البيانات وأوزان التوصية
 migrations/          ترحيلات SQLite مرقّمة (001..004)
@@ -77,7 +78,7 @@ src/job_integration  مهام المهنة + المهارات الأساسية +
 src/cv_builder       سيرة ذاتية من الأدلة (ar/en)
 src/services         الـ Backend: التحقق والربط (facade)
 src/translations     عربي / English
-tests/               الاختبارات (246)
+tests/               الاختبارات (255)
 docs/graduation + docs/research   التقرير والسجلات والمصادر
 ```
 

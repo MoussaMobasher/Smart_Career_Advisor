@@ -129,6 +129,18 @@ titles). New thin facade methods in `src/services.py` only translate
 full 31-question session was driven through the real widgets (throwaway
 student, DB restored to baseline afterwards).
 
+**Implemented (P12):** advisor page + CV PDF export. `app.py` gained a
+top-level **AI advisor** page that renders stored `ai_artifacts`
+(coach summary + study plan) with final/draft status badges, provider and
+artifact history — generation goes through `CareerService.coach_summary /
+study_plan / list_artifacts` (thin ValueError→ServiceError wrappers over
+`AdvisorAgent`). `src/report_pdf.py` gained `build_cv_pdf()` — a pure
+renderer over the stored CV document string (same font + Arabic-shaping
+policy as `build_report`; no content is invented). Tests:
+`tests/test_advisor_pdf.py`. Verified headlessly: the advisor page
+generates both artifacts through the real buttons and the CV PDF download
+button renders on the results page (throwaway students, DB restored).
+
 ---
 
 ## 3. Proficiency Scale (DRAFT — experimental until calibrated)
