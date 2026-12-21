@@ -348,6 +348,35 @@ TEXTS = {
         "review_approved": "Approved",
         "review_refused": "Approval refused — the self-check found issues "
                           "(nothing was changed).",
+        # ---- P15: question-bank editing (admin UI) ----
+        "bank_heading": "Question bank editing",
+        "bank_hint": "Every save re-runs the seed schema validator and the "
+                     "automated self-check (stored answers through their own "
+                     "graders); a failure saves nothing. Editing an approved "
+                     "item resets it to draft — it must pass the review gate "
+                     "again. Items that were ever served cannot be deleted.",
+        "bank_select": "Question",
+        "bank_reset_warning": "This item is approved: saving content resets "
+                              "it to draft for re-review.",
+        "bank_served": "Served {n} time(s) — deletion will be refused.",
+        "bank_stem": "Stem (English)",
+        "bank_difficulty": "Difficulty (1–4)",
+        "bank_payload": "Payload (JSON)",
+        "bank_save": "Save changes",
+        "bank_saved": "Saved",
+        "bank_bad_json": "Payload is not valid JSON — nothing was saved.",
+        "bank_delete_confirm": "I understand this deletes the question "
+                               "permanently",
+        "bank_delete": "Delete",
+        "bank_deleted": "Deleted {key}",
+        "bank_create_toggle": "Add a new question",
+        "bank_prefixes": "question_key must start with:",
+        "bank_new_key": "question_key",
+        "bank_new_type": "Type",
+        "bank_create": "Create (draft)",
+        "bank_created": "Created",
+        "qtype_mcq": "MCQ", "qtype_code_output": "Code output",
+        "qtype_coding": "Coding", "qtype_debug": "Debug",
     },
     "ar": {
         "app_title": "المستشار المهني الذكي",
@@ -671,6 +700,33 @@ TEXTS = {
         "review_approved": "تم الاعتماد",
         "review_refused": "رُفض الاعتماد — الفحص الذاتي وجد مشكلات "
                           "(لم يتغيّر شيء).",
+        # ---- P15: إدارة بنك الأسئلة (واجهة المسؤول) ----
+        "bank_heading": "إدارة بنك الأسئلة",
+        "bank_hint": "كل حفظ يعيد تشغيل مُدقّق مخطط البذور + الفحص الذاتي "
+                     "(الإجابة المخزنة على مُقيِّمها)؛ أي فشل يمنع الحفظ "
+                     "كاملًا. تعديل بند معتمد يعيده مسودة — يمر بوابة "
+                     "المراجعة مرة أخرى. بند خُدم في جلسة واحدة لا يُحذف.",
+        "bank_select": "السؤال",
+        "bank_reset_warning": "هذا البند معتمد: حفظ المحتوى يعيده مسودة "
+                              "للمراجعة من جديد.",
+        "bank_served": "خُدم {n} مرة — الحذف سيُرفض.",
+        "bank_stem": "نص السؤال (إنجليزي)",
+        "bank_difficulty": "الصعوبة (1–4)",
+        "bank_payload": "حمولة السؤال (JSON)",
+        "bank_save": "حفظ التعديلات",
+        "bank_saved": "تم الحفظ",
+        "bank_bad_json": "الحمولة ليست JSON صالحًا — لم يُحفظ شيء.",
+        "bank_delete_confirm": "أفهم أن هذا يحذف السؤال نهائيًا",
+        "bank_delete": "حذف",
+        "bank_deleted": "حُذف {key}",
+        "bank_create_toggle": "إضافة سؤال جديد",
+        "bank_prefixes": "يجب أن يبدأ question_key بـ:",
+        "bank_new_key": "question_key",
+        "bank_new_type": "النوع",
+        "bank_create": "إنشاء (مسودة)",
+        "bank_created": "تم الإنشاء",
+        "qtype_mcq": "اختيار من متعدد", "qtype_code_output": "مخرجات كود",
+        "qtype_coding": "برمجة", "qtype_debug": "تصحيح",
     },
 }
 

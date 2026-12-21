@@ -337,6 +337,42 @@ class CareerService:
         from src.review import approve_checked
         return self._wrap(approve_checked, self.db.path, status=status)
 
+    # --------------------------------------------- question bank edit (P15)
+    def bank_list(self):
+        """Lightweight index for pickers (no grader execution)."""
+        from src.bank_editor import list_questions
+        return self._wrap(list_questions, self.db.path)
+
+    def bank_get(self, key):
+        from src.bank_editor import get_question
+        return self._wrap(get_question, self.db.path, key=key)
+
+    def bank_sub_skills(self):
+        from src.bank_editor import sub_skill_options
+        return self._wrap(sub_skill_options, self.db.path)
+
+    def bank_update(self, key, stem_en=None, difficulty=None, payload=None,
+                    note=None):
+        """Content edit: both validators must pass (else ServiceError and
+        nothing written); approved/reviewed items reset to draft."""
+        from src.bank_editor import update_question
+        return self._wrap(update_question, self.db.path, key=key,
+                          stem_en=stem_en, difficulty=difficulty,
+                          payload=payload, note=note)
+
+    def bank_create(self, question_key, question_type, difficulty, stem_en,
+                    payload):
+        from src.bank_editor import create_question
+        return self._wrap(create_question, self.db.path,
+                          question_key=question_key,
+                          question_type=question_type, difficulty=difficulty,
+                          stem_en=stem_en, payload=payload)
+
+    def bank_delete(self, key):
+        """Refused (ServiceError) while the item was ever served."""
+        from src.bank_editor import delete_question
+        return self._wrap(delete_question, self.db.path, key=key)
+
     def run_assessment(self, student_id, top_n=TOP_N):
         student = self.get_student(student_id)
         # P8: evidence-based levels override self-reported ones for assessed

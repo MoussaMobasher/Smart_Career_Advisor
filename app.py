@@ -1,5 +1,6 @@
 """Phase 8-9: Streamlit interface for Smart Career Advisor."""
 import importlib
+import json
 import logging
 import os
 import sys
@@ -1847,6 +1848,110 @@ elif page == "admin":
                     except ServiceError as e:
                         st.error(tr("review_refused"))
                         st.caption(str(e))
+
+        # ---- P15: question-bank editing (create / update / delete)
+        st.subheader(tr("bank_heading"))
+        st.caption(tr("bank_hint"))
+        bank_flash = st.session_state.pop("bank_flash", None)
+        if bank_flash:
+            st.success(bank_flash)
+        bank_items = svc.bank_list()
+        bank_by_key = {i["question_key"]: i for i in bank_items}
+        bk1, bk2 = st.columns([4, 1])
+        selected_q = bk1.selectbox(
+            tr("bank_select"), list(bank_by_key), key="bank_select_q",
+            format_func=lambda k: (f"{k} · {bank_by_key[k]['question_type']} · "
+                                   f"d{bank_by_key[k]['difficulty']} · "
+                                   f"{bank_by_key[k]['validation_status']}"))
+        bank_meta = bank_by_key[selected_q]
+        if bank_meta["validation_status"] in ("approved", "reviewed"):
+            st.warning(tr("bank_reset_warning"))
+        if bank_meta["times_asked"]:
+            st.caption(tr("bank_served").format(n=bank_meta["times_asked"]))
+        bank_q = svc.bank_get(selected_q)
+        with st.form(key=f"bank_form_{selected_q}"):
+            bank_stem = st.text_area(
+                tr("bank_stem"), value=bank_q["stem"].get("en", ""),
+                height=150, key=f"bank_stem_{selected_q}")
+            bank_diff = st.selectbox(
+                tr("bank_difficulty"), [1, 2, 3, 4],
+                index=int(bank_q["difficulty"]) - 1,
+                key=f"bank_diff_{selected_q}")
+            bank_payload = st.text_area(
+                tr("bank_payload"),
+                value=json.dumps(bank_q["payload"], indent=2,
+                                 ensure_ascii=False),
+                height=260, key=f"bank_payload_{selected_q}")
+            bank_saved = st.form_submit_button(tr("bank_save"),
+                                               type="primary")
+        if bank_saved:
+            try:
+                parsed = json.loads(bank_payload)
+            except ValueError:
+                st.error(tr("bank_bad_json"))
+            else:
+                try:
+                    outcome = svc.bank_update(
+                        selected_q, stem_en=bank_stem,
+                        difficulty=bank_diff, payload=parsed)
+                    st.session_state["bank_flash"] = (
+                        f"{tr('bank_saved')} · {outcome['question_key']} · "
+                        f"v{outcome['version']} · "
+                        f"{outcome['status_before']} → "
+                        f"{outcome['status_after']}")
+                    st.rerun()
+                except ServiceError as e:
+                    show_error(e)
+        bd1, bd2 = st.columns([4, 1])
+        bank_confirmed = bd1.checkbox(tr("bank_delete_confirm"),
+                                      key="bank_delete_box")
+        if bd2.button(tr("bank_delete"), key="bank_delete_btn",
+                      disabled=not bank_confirmed):
+            try:
+                outcome = svc.bank_delete(selected_q)
+                st.session_state["bank_flash"] = tr("bank_deleted").format(
+                    key=outcome["deleted"])
+                st.rerun()
+            except ServiceError as e:
+                show_error(e)
+
+        with st.expander(tr("bank_create_toggle")):
+            st.caption(tr("bank_prefixes") + " " + ", ".join(
+                sorted({i["sub_skill_key"] for i in bank_items})))
+            cc1, cc2, cc3 = st.columns([2, 2, 1])
+            new_key = cc1.text_input(tr("bank_new_key"),
+                                     key="bank_new_key_input",
+                                     placeholder="PY-01-q-0032")
+            new_type = cc2.selectbox(
+                tr("bank_new_type"), ["mcq", "code_output", "coding", "debug"],
+                key="bank_new_type_input",
+                format_func=lambda t: tr(f"qtype_{t}"))
+            new_diff = cc3.selectbox(tr("bank_difficulty"), [1, 2, 3, 4],
+                                     key="bank_new_diff_input")
+            new_stem = st.text_area(tr("bank_stem"), key="bank_new_stem_input",
+                                    height=120)
+            new_payload = st.text_area(
+                tr("bank_payload"), key="bank_new_payload_input", height=200,
+                placeholder='{"options": [...], "answer": "..."}')
+            if st.button(tr("bank_create"), key="bank_create_btn",
+                         type="primary"):
+                try:
+                    parsed = json.loads(new_payload)
+                except ValueError:
+                    st.error(tr("bank_bad_json"))
+                else:
+                    try:
+                        outcome = svc.bank_create(
+                            question_key=new_key.strip(),
+                            question_type=new_type, difficulty=new_diff,
+                            stem_en=new_stem, payload=parsed)
+                        st.session_state["bank_flash"] = (
+                            f"{tr('bank_created')} · "
+                            f"{outcome['question_key']} · "
+                            f"{outcome['sub_skill_key']} · draft")
+                        st.rerun()
+                    except ServiceError as e:
+                        show_error(e)
 
         st.subheader(tr("all_students"))
         students = svc.db.list_students()
