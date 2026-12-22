@@ -27,7 +27,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config import DB_PATH  # noqa: E402
-from src.assessment import grade_coding, grade_code_output, grade_mcq  # noqa: E402
+from src.assessment import (grade_coding, grade_code_output, grade_mcq,  # noqa: E402
+                            grade_practical, grade_scenario)
 
 STATUSES = ("draft", "approved", "all")
 
@@ -86,6 +87,44 @@ def verify_question(question_type, payload):
                     issues.append(
                         f"expected_output {expected!r} != actual output "
                         f"{res['stdout']!r} (answer key is wrong)")
+        elif question_type == "scenario":
+            # P17: self-check the rubric - a synthetic answer containing
+            # every keyword must reach full score (and thus min_score).
+            rubric = payload.get("rubric")
+            if not isinstance(rubric, list) or not rubric:
+                issues.append("no rubric criteria")
+            else:
+                synthetic = " ".join(
+                    str(k) for c in rubric if isinstance(c, dict)
+                    for k in (c.get("keywords") or []))
+                result = grade_scenario(payload, synthetic)
+                if not result["is_correct"]:
+                    issues.append("rubric does not reach min_score even with "
+                                  "every keyword present (check weights / "
+                                  "min_score)")
+                if grade_scenario(payload, "")["is_correct"]:
+                    issues.append("empty answer passes the rubric (min_score "
+                                  "or keywords too permissive)")
+        elif question_type == "practical":
+            # P17: same acceptance contract as coding, plus the reference
+            # solution must also satisfy the static patterns.
+            tests = payload.get("tests")
+            if not isinstance(tests, list) or not tests:
+                issues.append("no hidden test cases")
+            ref = payload.get("reference_solution")
+            if not ref or not str(ref).strip():
+                issues.append("no reference_solution")
+            elif tests:
+                result = grade_practical(payload, str(ref))
+                ev = result["evidence"]
+                static = ev.get("static") or {}
+                if not result["is_correct"]:
+                    issues.append(
+                        f"reference solution fails its own acceptance "
+                        f"(tests {ev['passed']}/{ev['total']}, static "
+                        f"{static.get('passed')}/{static.get('total')}, "
+                        f"missing={static.get('required_missing')}, "
+                        f"forbidden={static.get('forbidden_hit')})")
         else:  # coding / debug
             tests = payload.get("tests")
             if not isinstance(tests, list) or not tests:
@@ -124,6 +163,25 @@ def format_question(row):
         lines.append(f"      code: {code}")
         lines.append(f"      expected: {payload.get('expected_output')!r} "
                      f"(match={payload.get('match')})")
+    elif row["question_type"] == "scenario":
+        lines.append(f"      min_score: {payload.get('min_score', 0.6)}")
+        for c in payload.get("rubric") or []:
+            lines.append(f"        - {c.get('id')} (w={c.get('weight', 1)}): "
+                         f"{', '.join(c.get('keywords') or [])}")
+    elif row["question_type"] == "practical":
+        tests = payload.get("tests") or []
+        lines.append(f"      tests: {len(tests)} hidden case(s)")
+        for t in tests[:3]:
+            lines.append(f"        - {t.get('name')}: stdin={t.get('stdin')!r} "
+                         f"-> {t.get('expected')!r}")
+        if len(tests) > 3:
+            lines.append(f"        ... {len(tests) - 3} more")
+        lines.append(f"      required: {payload.get('required') or []}")
+        lines.append(f"      forbidden: {payload.get('forbidden') or []}")
+        ref = str(payload.get("reference_solution", "")).rstrip()
+        lines.append("      reference solution:")
+        for ln in ref.splitlines() or [""]:
+            lines.append(f"        {ln}")
     else:                                          # coding / debug
         tests = payload.get("tests") or []
         lines.append(f"      tests: {len(tests)} hidden case(s)")

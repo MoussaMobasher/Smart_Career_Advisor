@@ -273,6 +273,8 @@ TEXTS = {
         "assess_write_code": "Write your solution",
         "assess_starter": "Starter code",
         "assess_hidden_tests": "Your code runs against hidden test cases in a sandbox.",
+        "assess_write_answer": "Your answer",
+        "assess_rubric_note": "Your answer is graded against a stored rubric (keywords & weights).",
         "assess_correct": "Correct!", "assess_incorrect": "Not correct",
         "assess_your_answer": "Your answer", "assess_correct_answer": "Correct answer",
         "assess_scored": "Score",
@@ -377,6 +379,7 @@ TEXTS = {
         "bank_created": "Created",
         "qtype_mcq": "MCQ", "qtype_code_output": "Code output",
         "qtype_coding": "Coding", "qtype_debug": "Debug",
+        "qtype_scenario": "Scenario", "qtype_practical": "Practical",
     },
     "ar": {
         "app_title": "المستشار المهني الذكي",
@@ -626,6 +629,8 @@ TEXTS = {
         "assess_write_code": "اكتب حلّك",
         "assess_starter": "كود البداية",
         "assess_hidden_tests": "يُنفَّذ كودك على اختبارات خفية داخل بيئة معزولة.",
+        "assess_write_answer": "إجابتك",
+        "assess_rubric_note": "تُصحَّح إجابتك وفق معيار تخزيني (كلمات مفتاحية وأوزان).",
         "assess_correct": "صحيح!", "assess_incorrect": "غير صحيح",
         "assess_your_answer": "إجابتك", "assess_correct_answer": "الإجابة الصحيحة",
         "assess_scored": "الدرجة",
@@ -727,6 +732,7 @@ TEXTS = {
         "bank_created": "تم الإنشاء",
         "qtype_mcq": "اختيار من متعدد", "qtype_code_output": "مخرجات كود",
         "qtype_coding": "برمجة", "qtype_debug": "تصحيح",
+        "qtype_scenario": "موقف", "qtype_practical": "تطبيق عملي",
     },
 }
 

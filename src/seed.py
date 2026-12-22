@@ -13,6 +13,7 @@ Design:
 Run manually:  python -m src.seed [--approve] [--file seeds/xxx.json]
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -96,8 +97,63 @@ def validate_question(q, sub_skill_key):
         timeout = payload.get("timeout_s", 3)
         _require(isinstance(timeout, (int, float)) and 1 <= timeout <= 10,
                  f"{ctx}: timeout_s must be between 1 and 10 seconds")
+    elif qtype == "scenario":
+        # P17: free-text answer graded against a keyword rubric
+        rubric = payload.get("rubric")
+        _require(isinstance(rubric, list) and len(rubric) >= 1,
+                 f"{ctx}: scenario needs >= 1 rubric criterion")
+        seen_ids = set()
+        for i, criterion in enumerate(rubric, 1):
+            _require(isinstance(criterion, dict),
+                     f"{ctx}: rubric criterion {i} must be an object")
+            cid = criterion.get("id")
+            _require(isinstance(cid, str) and cid and cid not in seen_ids,
+                     f"{ctx}: rubric criterion {i} needs a unique non-empty id")
+            seen_ids.add(cid)
+            keywords = criterion.get("keywords")
+            _require(isinstance(keywords, list) and len(keywords) >= 1
+                     and all(isinstance(k, str) and k.strip()
+                             for k in keywords),
+                     f"{ctx}: rubric criterion {i} needs >= 1 non-empty keyword")
+            weight = criterion.get("weight", 1)
+            _require(isinstance(weight, (int, float))
+                     and not isinstance(weight, bool) and weight > 0,
+                     f"{ctx}: rubric criterion {i} weight must be > 0")
+        min_score = payload.get("min_score", 0.6)
+        _require(isinstance(min_score, (int, float))
+                 and not isinstance(min_score, bool) and 0 < min_score <= 1,
+                 f"{ctx}: min_score must be in (0, 1]")
+    elif qtype == "practical":
+        # P17: hidden tests + static acceptance patterns (same test
+        # contract as coding/debug, plus required/forbidden regexes)
+        tests = payload.get("tests")
+        _require(isinstance(tests, list) and len(tests) >= 1,
+                 f"{ctx}: practical needs >= 1 hidden test case")
+        for i, t in enumerate(tests, 1):
+            _require(isinstance(t, dict) and isinstance(t.get("stdin"), str)
+                     and isinstance(t.get("expected"), str),
+                     f"{ctx}: test {i} needs string stdin and expected")
+        ref = payload.get("reference_solution")
+        _require(ref is None or (isinstance(ref, str) and ref.strip()),
+                 f"{ctx}: reference_solution must be a non-empty string when given")
+        timeout = payload.get("timeout_s", 3)
+        _require(isinstance(timeout, (int, float)) and 1 <= timeout <= 10,
+                 f"{ctx}: timeout_s must be between 1 and 10 seconds")
+        for field in ("required", "forbidden"):
+            patterns = payload.get(field, [])
+            _require(isinstance(patterns, list)
+                     and all(isinstance(p, str) and p.strip()
+                             for p in patterns),
+                     f"{ctx}: {field} must be a list of non-empty regex strings")
+            for pattern in patterns:
+                try:
+                    re.compile(pattern)
+                except re.error as exc:
+                    _require(False, f"{ctx}: bad {field} regex "
+                                    f"{pattern!r}: {exc}")
     else:
-        # practical/scenario payloads are defined alongside their rubric graders.
+        # unreachable while VALID_QUESTION_TYPES is fully covered above;
+        # kept as a guard against a future type without a schema
         _require(isinstance(payload, dict), f"{ctx}: payload must be an object")
 
     return True

@@ -40,6 +40,7 @@ _reload_backend(_code_version())
 
 from src import analysis
 from src.services import CareerService, ServiceError
+from src.assessment import GRADABLE_TYPES
 from src.recommender import ModelNotReady
 from src.security import verify_password
 from src.translations import MAJORS, interest_label, t
@@ -971,7 +972,13 @@ elif page == "assess":
                 answer = st.text_input(
                     tr("assess_predict"),
                     key=f"assess_out_{q['question_id']}")
-            else:                               # coding / debug
+            elif q["question_type"] == "scenario":
+                # free-text answer graded against the stored rubric (P17)
+                st.caption(tr("assess_rubric_note"))
+                answer = st.text_area(
+                    tr("assess_write_answer"),
+                    key=f"assess_scen_{q['question_id']}", height=220)
+            else:                               # coding / debug / practical
                 starter = payload.get("starter") or ""
                 if starter:
                     st.caption(tr("assess_starter"))
@@ -995,7 +1002,8 @@ elif page == "assess":
                             st.session_state.assess_fb = fb
                             for k in (f"assess_mcq_{q['question_id']}",
                                       f"assess_out_{q['question_id']}",
-                                      f"assess_code_{q['question_id']}"):
+                                      f"assess_code_{q['question_id']}",
+                                      f"assess_scen_{q['question_id']}"):
                                 st.session_state.pop(k, None)
                             st.rerun()
                         except ServiceError as e:
@@ -1923,7 +1931,7 @@ elif page == "admin":
                                      key="bank_new_key_input",
                                      placeholder="PY-01-q-0032")
             new_type = cc2.selectbox(
-                tr("bank_new_type"), ["mcq", "code_output", "coding", "debug"],
+                tr("bank_new_type"), list(GRADABLE_TYPES),
                 key="bank_new_type_input",
                 format_func=lambda t: tr(f"qtype_{t}"))
             new_diff = cc3.selectbox(tr("bank_difficulty"), [1, 2, 3, 4],

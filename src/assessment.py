@@ -29,7 +29,8 @@ from src.database import Database  # noqa: E402
 from src.sandbox import run_code  # noqa: E402
 from src.scoring import update_proficiency  # noqa: E402
 
-GRADABLE_TYPES = ("mcq", "code_output", "coding", "debug")
+GRADABLE_TYPES = ("mcq", "code_output", "coding", "debug",
+                  "scenario", "practical")   # P17: rubric graders landed
 
 # --------------------------------------------- adaptive testing (P6)
 # Rule-based adaptivity (NOT IRT - stated honestly in the report): the target
@@ -200,15 +201,120 @@ def grade_coding(payload, code):
     }
 
 
+def _normalize_answer(text):
+    """Lowercase + collapse whitespace (used by the scenario rubric)."""
+    return re.sub(r"\s+", " ", str(text if text is not None else "").strip().lower())
+
+
+def grade_scenario(payload, answer_text):
+    """Rubric grading of a free-text answer (deterministic, P17).
+
+    Payload: {"rubric": [{"id", "keywords": [...], "weight"}...],
+              "min_score": float in (0, 1]} (default 0.6).
+    A criterion matches when ANY of its keywords occurs in the normalised
+    answer (case-insensitive substring - stated in the item rules; keyword
+    authoring must avoid ambiguous fragments). score = matched weight /
+    total weight; is_correct = score >= min_score. Never invents feedback:
+    evidence lists every criterion and whether it matched.
+    """
+    rubric = payload.get("rubric")
+    if not isinstance(rubric, list) or not rubric:
+        raise ValueError("scenario question has no rubric")
+    try:
+        min_score = float(payload.get("min_score", 0.6))
+    except (TypeError, ValueError):
+        raise ValueError("min_score must be a number in (0, 1]")
+    text = _normalize_answer(answer_text)
+    matched, detail = [], []
+    total = got = 0.0
+    for criterion in rubric:
+        if not isinstance(criterion, dict):
+            raise ValueError("rubric criteria must be objects")
+        weight = float(criterion.get("weight", 1))
+        keywords = [k for k in (criterion.get("keywords") or [])
+                    if isinstance(k, str) and _normalize_answer(k)]
+        hit = bool(text) and any(_normalize_answer(k) in text
+                                 for k in keywords)
+        total += weight
+        if hit:
+            got += weight
+            matched.append(criterion.get("id"))
+        detail.append({"id": criterion.get("id"), "matched": hit})
+    score = round(got / total, 4) if total > 0 else 0.0
+    return {
+        "is_correct": score >= min_score,
+        "score": score,
+        "evidence": {"method": "rubric", "score": score,
+                     "min_score": min_score, "matched": matched,
+                     "matched_weight": got, "total_weight": total,
+                     "criteria": detail},
+    }
+
+
+def grade_practical(payload, code):
+    """Hidden tests + static acceptance patterns against the source (P17).
+
+    Payload: {"tests": [...], "required": [regex...],
+              "forbidden": [regex...], "timeout_s": float}.
+    is_correct = every hidden test passes AND every `required` pattern
+    matches the source AND no `forbidden` pattern matches. score =
+    tests_score * static_fraction (partial credit stays honest).
+    Deterministic only: no environment/IO simulation is claimed - the
+    patterns are a transparent proxy for acceptance criteria.
+    An uncompilable pattern counts as FAILED (validation refuses it at
+    authoring time; at grading time a broken check must never pass).
+    """
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("empty submission")
+    base = grade_coding(payload, code)          # raises without tests
+    checks, required_missing, forbidden_hit = [], [], []
+    for kind, patterns in (("required", payload.get("required") or []),
+                           ("forbidden", payload.get("forbidden") or [])):
+        for pattern in patterns:
+            if not isinstance(pattern, str) or not pattern.strip():
+                continue
+            try:
+                found = re.search(pattern, code, re.MULTILINE) is not None
+            except re.error:
+                found = False                   # broken check cannot pass
+            ok = found if kind == "required" else not found
+            checks.append({"kind": kind, "pattern": pattern, "passed": ok})
+            if kind == "required" and not ok:
+                required_missing.append(pattern)
+            if kind == "forbidden" and found:
+                forbidden_hit.append(pattern)
+    static_total = len(checks)
+    static_passed = sum(1 for c in checks if c["passed"])
+    static_fraction = (static_passed / static_total) if static_total else 1.0
+    score = round(base["score"] * static_fraction, 4)
+    is_correct = bool(base["is_correct"] and static_fraction == 1.0)
+    ev = base["evidence"]
+    return {
+        "is_correct": is_correct,
+        "score": score,
+        "evidence": {"method": "tests_plus_patterns",
+                     "passed": ev["passed"], "total": ev["total"],
+                     "runtime_status": ev["runtime_status"],
+                     "cases": ev["cases"],
+                     "static": {"required_missing": required_missing,
+                                "forbidden_hit": forbidden_hit,
+                                "checks": checks, "passed": static_passed,
+                                "total": static_total}},
+    }
+
+
 def grade_question(question_type, payload, answer_text):
-    """Deterministic grading dispatcher. practical/scenario raise ValueError
-    (their rubric graders arrive with the AI-assisted phases)."""
+    """Deterministic grading dispatcher (all six types, P17)."""
     if question_type == "mcq":
         return grade_mcq(payload, answer_text)
     if question_type == "code_output":
         return grade_code_output(payload, answer_text)
     if question_type in ("coding", "debug"):
         return grade_coding(payload, answer_text)
+    if question_type == "scenario":
+        return grade_scenario(payload, answer_text)
+    if question_type == "practical":
+        return grade_practical(payload, answer_text)
     raise ValueError(
         f"question type {question_type!r} cannot be graded "
         f"(gradable now: {', '.join(GRADABLE_TYPES)})")
@@ -224,6 +330,9 @@ def correct_answer_of(question_type, payload):
         return payload.get("expected_output")
     if question_type in ("coding", "debug"):
         return payload.get("reference_solution")
+    if question_type == "practical":
+        return payload.get("reference_solution")
+    # scenario: the rubric IS the answer key - never revealed (P17)
     return None
 
 
@@ -241,6 +350,13 @@ def _public_question(row):
         # starter only: hidden tests / expected outputs / reference solution
         # must never be visible before submission
         public_payload = {"starter": raw.get("starter", "")}
+    elif qtype == "practical":
+        # same contract as coding: starter only, tests/patterns stay hidden
+        public_payload = {"starter": raw.get("starter", "")}
+    elif qtype == "scenario":
+        # the rubric (keywords/weights/min_score) is the answer key: never
+        # expose any of it before submission (P17)
+        public_payload = {}
     else:
         public_payload = {}
     stem = json.loads(row["stem"])
@@ -351,7 +467,9 @@ class AssessmentService:
     @staticmethod
     def _pool_sql():
         # P5 widened from ('mcq','code_output') to include the sandbox-graded
-        # types; practical/scenario join once their rubric graders land.
+        # types; P17 added practical/scenario now that their rubric graders
+        # exist. The type list comes from GRADABLE_TYPES (single source).
+        types = ", ".join(f"'{t}'" for t in GRADABLE_TYPES)
         return (
             "SELECT q.id AS question_id, q.question_key, q.question_type, q.difficulty, "
             "       q.stem, q.payload, ss.sub_skill_key "
@@ -359,7 +477,7 @@ class AssessmentService:
             "JOIN sub_skills ss ON ss.id = q.sub_skill_id "
             "WHERE ss.skill_id = ? "
             "  AND q.validation_status = 'approved' "
-            "  AND q.question_type IN ('mcq', 'code_output', 'coding', 'debug') "
+            f"  AND q.question_type IN ({types}) "
             "ORDER BY q.difficulty, q.question_key")
 
     # ------------------------------------------------------------ ask
@@ -446,7 +564,7 @@ class AssessmentService:
             # subprocess runs)
             grade = grade_question(row["question_type"], payload, answer_text)
 
-            if row["question_type"] in ("coding", "debug"):
+            if row["question_type"] in ("coding", "debug", "practical"):
                 ev = grade["evidence"]
                 submission_id = c.execute(
                     "INSERT INTO coding_submissions(session_question_id,code,"
@@ -486,9 +604,11 @@ class AssessmentService:
                      "grading": grade["evidence"],
                  }, ensure_ascii=False)))
 
-            if row["question_type"] in ("mcq", "code_output", "coding", "debug"):
+            if row["question_type"] in ("mcq", "code_output", "coding",
+                                        "debug", "practical"):
                 correct_answer = correct_answer_of(row["question_type"], payload)
             else:
+                # scenario: rubric never revealed (P17)
                 correct_answer = None
             return {
                 "session_id": session_id,
