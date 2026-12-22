@@ -187,17 +187,64 @@ table shipped unused since migration 001) with `changed_by`/note and bumps
 `version`. Create always starts `draft`, `source='manual'`; delete is
 refused while `session_questions` references the item (answered evidence
 must stay reproducible). Facade: `CareerService.bank_*`. Admin UI: item
-picker + stem/difficulty/payload-JSON form, create expander (gradable
-types only — `practical`/`scenario` have no graders), delete behind a
+picker + stem/difficulty/payload-JSON form, create expander (all six
+gradable types — P17 made `practical`/`scenario` gradable), delete behind a
 confirm checkbox; ar/en strings. Tests: `tests/test_bank_editor.py` (14).
 Verified headlessly end-to-end on the real DB with exact restore: edit
 (approved→draft, v2) → two-step re-approve (31/31) → create
 (`draft`/`manual`) → delete → row/version snapshots restored byte-for-byte
 (`v1 d1 approved`, integrity ok).
 
+**Implemented (P16):** operating characteristics + a threshold-fitting
+pipeline (both read-only, in `src/calibration.py`). (1) EXACT combinatorics
+(no Monte Carlo) over the REAL approved-bank difficulty mix: for a
+hypothesised per-item accuracy p, the exact probability of each awarded
+level for a full-bank attempt, plus over/under-claim rates versus band(p),
+under two declared models (`homogeneous`; `difficulty_sensitive` with a
+fixed logistic slope — an ASSUMPTION, not an estimate). Assumptions are
+explicit (A1 independent Bernoulli responses, A2 homogeneous p, A3
+difficulty slope): this is theory about the rule, never measured learner
+accuracy. A sub-skill view shows the small-sample risk directly (n=3,
+true p=0.7 → 'advanced' with probability 0.343). (2) `fit_thresholds()`
+reads real rollup score rows and proposes band boundaries ONLY behind
+three refusal gates — too few rows (<5), a single observed level, or
+overlapping adjacent level groups — below which it proposes NOTHING; it
+never writes, and applying a proposal is a manual `rule_v2` edit. With 0
+completed sessions today it honestly reports `insufficient_data`.
+Tests: `tests/test_calibration.py` (23 total). CLI: `python -m src.calibration`.
+
+**Implemented (P17):** deterministic graders for the two remaining types.
+`grade_scenario` scores a free-text answer against a stored keyword
+rubric (`{rubric: [{id, keywords[], weight}], min_score}`): each criterion
+matches when ANY of its normalised keywords occurs as a substring
+(case/whitespace-insensitive — stated in the item rules; authoring must
+avoid ambiguous fragments); score = matched weight / total weight;
+`is_correct = score >= min_score`; evidence lists every criterion and
+whether it matched (never invents feedback). `grade_practical` runs the
+same hidden tests as `coding` PLUS static acceptance patterns against the
+source (`required` regexes must all match, `forbidden` none may);
+`is_correct = tests all pass AND all patterns satisfied`;
+`score = tests_score × static_fraction` (honest partial credit); an
+uncompilable pattern counts as FAILED (refused at authoring by
+`validate_question`, and a broken check must never pass at grading).
+Integration: `GRADABLE_TYPES` now lists all six types and drives the pool
+SQL (single source); `_public_question` serves scenario with an EMPTY
+payload (the rubric is the answer key) and practical with `starter` only;
+`correct_answer_of` returns None for scenario; the UI gained a scenario
+text area (label + caption in ar/en) and offers all six types in the admin
+create form; `review.verify_question` self-checks both types (synthetic
+all-keywords answer must reach `min_score`, empty answer must NOT pass;
+reference solution must pass its own tests AND patterns) so the two-step
+gate covers them; `format_question` prints rubric/tests for reviewers.
+No production items of these types were added — they will be authored via
+the P15 UI and approved through the gate. Tests:
+`tests/test_practical_scenario.py` (43). Verified headlessly: admin create
+form offers all six types with ar/en labels; production DB baseline
+unchanged (31 approved, integrity ok).
+
 ---
 
-## 3. Proficiency Scale (calibrated in P14 — thresholds validated, data-fitting pending)
+## 3. Proficiency Scale (calibrated in P14 — thresholds validated; data-fitting pipeline ready in P16, activation blocked on real sessions)
 
 | Label | Descriptor (what the student can do) | Draft evidence rule* |
 |---|---|---|
@@ -219,8 +266,8 @@ Verified headlessly end-to-end on the real DB with exact restore: edit
 | `code_output` | Predict output of a code snippet | ✅ exact match | Whitespace-normalized comparison |
 | `debug` | Find/fix the bug in given code | ✅ (fixed) or rubric | Stored with an explicit fix + tests |
 | `coding` | Write code against hidden test cases | ✅ via sandbox | P5: isolated execution, no network, time/memory limits |
-| `practical` | Structured task with checklist rubric | ✅ checklist + rubric | Used where auto-grading is impossible |
-| `scenario` | Problem-solving / reasoning about trade-offs | 🔶 rubric + calibrated AI aid | AI scoring must cite rubric lines; stored with evidence |
+| `practical` | Structured task with checklist rubric | ✅ checklist + rubric | P17: hidden tests + `required`/`forbidden` acceptance regexes (transparent proxy, no environment/IO simulation claimed) |
+| `scenario` | Problem-solving / reasoning about trade-offs | ✅ keyword rubric | P17: deterministic keyword/weight rubric (`min_score` threshold); AI scoring is NOT used for the decision |
 
 ---
 

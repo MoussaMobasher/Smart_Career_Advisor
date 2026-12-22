@@ -21,10 +21,10 @@
    (اختياري) تقرير معايرة العتبات: `python -m src.calibration`
 7. شغّل التطبيق:
    `python -m streamlit run app.py`
-8. الاختبارات (291):
+8. الاختبارات (347):
    `python -m unittest discover -s tests -t . -v`
 
-## مراحل المنصة (P1–P15)
+## مراحل المنصة (P1–P17)
 
 | # | المرحلة | الملف الرئيسي |
 |---|---|---|
@@ -43,6 +43,8 @@
 | P13 | بوابة مراجعة الأسئلة داخل لوحة المسؤول | `src/review.py`, `app.py` |
 | P14 | معايرة عتبات `rule_v1` (شبكة حساسية + تقرير بيانات صادق) | `src/calibration.py`, `src/scoring.py` |
 | P15 | تعديل/إضافة/حذف الأسئلة من الواجهة | `src/bank_editor.py`, `app.py` |
+| P16 | خصائص تشغيل حتمية + خط أنابيب ملاءمة العتبات (لا يكتب أبدًا) | `src/calibration.py` |
+| P17 | مُقيِّما `scenario`/`practical` (rubric + أنماط قبول) | `src/assessment.py`, `src/seed.py`, `src/review.py` |
 
 ## شكل الـ Dataset المطلوب
 
@@ -74,7 +76,7 @@ src/migrations       مُشغّل الترحيلات (idempotent)
 src/seed             تحميل بنك الأسئلة (لا يعتمد تلقائيًا)
 src/review           مراجعة ذاتية الفحص + بوابة الاعتماد
 src/bank_editor      تعديل/إضافة/حذف الأسئلة من الواجهة (P15)
-src/calibration      معايرة وتحقق عتبات rule_v1 (P14)
+src/calibration      معايرة وتحقق عتبات rule_v1 + خصائص تشغيل وfit (P14/P16)
 src/assessment       محرك الجلسات + graders حتمية
 src/sandbox          تنفيذ كود الطلاب في عملية معزولة
 src/scoring          محرك الكفاءة rule_v1 + التكيّفي
@@ -84,7 +86,7 @@ src/job_integration  مهام المهنة + المهارات الأساسية +
 src/cv_builder       سيرة ذاتية من الأدلة (ar/en)
 src/services         الـ Backend: التحقق والربط (facade)
 src/translations     عربي / English
-tests/               الاختبارات (291)
+tests/               الاختبارات (347)
 docs/graduation + docs/research   التقرير والسجلات والمصادر
 ```
 
