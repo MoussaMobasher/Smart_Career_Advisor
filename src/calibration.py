@@ -27,8 +27,27 @@ What calibration CHANGED (P14 finding, applied to scoring.py):
     0 rows), so no version bump was needed; a FUTURE threshold change must
     ship as rule_v2 (rows would then coexist by `method`).
 
-CLI:  python -m src.calibration     (read-only, prints the three sections)
+Phase P16 additions (still read-only, still no invented data):
+  4. OPERATING CHARACTERISTICS - EXACT combinatorics (no Monte Carlo)
+     over the REAL approved-bank difficulty mix: for a hypothesised true
+     per-item accuracy p, the exact probability of each awarded level for
+     a full-bank attempt, plus over/under-claim rates vs band(p).
+     ASSUMPTIONS ARE EXPLICIT AND UNMEASURED: (A1) responses are
+     independent Bernoulli trials; A2 'homogeneous' model assumes the same
+     p on every item; A3 'difficulty_sensitive' model shifts p by item
+     difficulty with a fixed slope (beta, ref) that is an ASSUMPTION, not
+     an estimate. This is theory about the rule, NOT empirical findings
+     about learners - it must never be reported as measured accuracy.
+  5. FIT PIPELINE - `fit_thresholds()` reads REAL rollup score rows and
+     proposes band boundaries ONLY when enough scored rows exist AND the
+     observed level groups do not overlap; below that it returns
+     insufficient_data and proposes nothing. It NEVER writes and NEVER
+     changes thresholds: applying a proposal is a manual, explicit
+     rule_v2 edit of src/scoring.py.
+
+CLI:  python -m src.calibration     (read-only, prints the sections)
 """
+import math
 import sys
 from pathlib import Path
 
@@ -232,6 +251,200 @@ def empirical_report(path=DB_PATH, min_sessions=DEFAULT_MIN_SESSIONS):
         conn.close()
 
 
+# ------------------------------------------- P16: operating characteristics
+def difficulty_mix(path=DB_PATH, status="approved"):
+    """Real item counts per difficulty for the SERVED pool (approved)."""
+    import sqlite3
+    conn = sqlite3.connect(path)
+    try:
+        rows = conn.execute(
+            "SELECT difficulty, COUNT(*) AS c FROM questions "
+            "WHERE validation_status=? GROUP BY difficulty",
+            (status,)).fetchall()
+    finally:
+        conn.close()
+    mix = {d: 0 for d in DIFFICULTIES}
+    for d, c in rows:
+        mix[int(d)] = int(c)
+    return mix
+
+
+def _binom_pmf(n, p):
+    if n <= 0:
+        return [1.0]
+    return [math.comb(n, k) * (p ** k) * ((1 - p) ** (n - k))
+            for k in range(n + 1)]
+
+
+def _convolve(a, b):
+    out = [0.0] * (len(a) + len(b) - 1)
+    for i, x in enumerate(a):
+        if x:
+            for j, y in enumerate(b):
+                if y:
+                    out[i + j] += x * y
+    return out
+
+
+def _logit(p):
+    p = min(max(p, 1e-9), 1 - 1e-9)
+    return math.log(p / (1 - p))
+
+
+def _logistic(z):
+    return 1.0 / (1.0 + math.exp(-z))
+
+
+def _item_accuracies(p, mix, model="homogeneous", beta=0.8, ref=2.5):
+    if model == "homogeneous":
+        return {d: p for d in mix if mix[d]}
+    if model == "difficulty_sensitive":
+        # ASSUMPTION A3: logistic shift by difficulty; beta/ref are
+        # declared constants of the model, NOT estimates from data
+        z = _logit(p)
+        return {d: _logistic(z + beta * (ref - d)) for d in mix if mix[d]}
+    raise ValueError(f"unknown model {model!r}")
+
+
+def rollup_oc(p_grid=None, mix=None, model="homogeneous", path=DB_PATH,
+              **model_kw):
+    """EXACT level probabilities for a full-bank attempt (rollup award).
+
+    Theory about the rule under assumptions A1-A3 (independent Bernoulli
+    responses; hypothesised true p) - NOT empirical findings about
+    learners. A full-bank attempt covers every sub-skill (coverage 1.0),
+    so the award is band(k/total) clamped by the hardest item's cap.
+    """
+    mix = mix if mix is not None else difficulty_mix(path)
+    mix = {d: n for d, n in mix.items() if n}
+    if not mix:
+        raise ValueError("empty item mix - seed/review the bank first")
+    total = sum(mix.values())
+    cap = _cap_for_max_difficulty(max(mix))
+    if p_grid is None:
+        p_grid = [round(0.30 + 0.05 * i, 2) for i in range(14)]  # .30 .. .95
+    out = []
+    for p in p_grid:
+        accs = _item_accuracies(p, mix, model=model, **model_kw)
+        dist = [1.0]
+        for d in sorted(mix):
+            dist = _convolve(dist, _binom_pmf(mix[d], accs[d]))
+        probs = {lvl: 0.0 for lvl in LEVEL_ORDER}
+        for k, pk in enumerate(dist):
+            if pk == 0.0:
+                continue
+            lvl = band(k / total)
+            if lvl == "advanced" and total < MIN_ADVANCED_EVIDENCE:
+                lvl = "intermediate"
+            lvl = lvl if _index(lvl) <= _index(cap) else cap
+            probs[lvl] += pk
+        true_band = band(p)
+        over = sum(pr for lvl, pr in probs.items()
+                   if _index(lvl) > _index(true_band))
+        under = sum(pr for lvl, pr in probs.items()
+                    if _index(lvl) < _index(true_band))
+        out.append({
+            "p": p, "model": model, "total_items": total, "cap": cap,
+            "true_band": true_band, "probs": probs,
+            "p_at_least_intermediate": round(
+                probs.get("intermediate", 0.0) +
+                probs.get("advanced", 0.0), 6),
+            "p_advanced": round(probs.get("advanced", 0.0), 6),
+            "overclaim": round(over, 6), "underclaim": round(under, 6),
+        })
+    return out
+
+
+def sub_skill_oc(n, p_grid=None, max_difficulty=3):
+    """EXACT level probabilities for ONE sub-skill from n answered items.
+
+    Shows the small-sample risk directly: e.g. n=3 and true p=0.7 still
+    awards 'advanced' with probability P(3/3) = 0.343 (assumptions A1-A2).
+    """
+    if n < 1:
+        raise ValueError("n must be >= 1")
+    if p_grid is None:
+        p_grid = [round(0.30 + 0.05 * i, 2) for i in range(14)]
+    out = []
+    for p in p_grid:
+        probs = {INSUFFICIENT: 0.0, **{lvl: 0.0 for lvl in LEVEL_ORDER}}
+        for k, pk in enumerate(_binom_pmf(n, p)):
+            probs[level_for(n, k, max_difficulty)] += pk
+        out.append({"p": p, "n": n, "max_difficulty": max_difficulty,
+                    "probs": probs,
+                    "p_advanced": round(probs["advanced"], 6)})
+    return out
+
+
+# ------------------------------------------------ P16: threshold fitting
+FIT_MIN_ROWS = 5            # below this: no proposal at all
+FIT_POWER_ROWS = 50         # below this: proposal is a demo, not a fit
+
+
+def fit_thresholds(path=DB_PATH, min_rows=FIT_MIN_ROWS):
+    """Propose band boundaries from REAL rollup score rows (read-only).
+
+    Gates, in order (a refusal at any gate proposes NOTHING):
+      1. at least `min_rows` scored rollup rows (skill_proficiency,
+         sub_skill_id IS NULL, method=rule_v1, level != insufficient);
+      2. at least two distinct levels present;
+      3. adjacent level score groups must NOT overlap.
+    Never writes; applying a proposal is a manual rule_v2 edit.
+    """
+    import sqlite3
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    try:
+        completed = conn.execute(
+            "SELECT COUNT(*) AS c FROM test_sessions "
+            "WHERE status='completed'").fetchone()["c"]
+        rows = [dict(r) for r in conn.execute(
+            "SELECT score, level_label FROM skill_proficiency "
+            "WHERE sub_skill_id IS NULL AND level_label != ? AND method=? "
+            "ORDER BY score", (INSUFFICIENT, RULE_VERSION))]
+    finally:
+        conn.close()
+    base = {"completed_sessions": completed, "rows": len(rows),
+            "min_rows": min_rows,
+            "thresholds": {"method": RULE_VERSION,
+                           "band_advanced": BAND_ADVANCED,
+                           "band_intermediate": BAND_INTERMEDIATE,
+                           "band_developing": BAND_DEVELOPING}}
+    if len(rows) < min_rows:
+        return {**base, "status": "insufficient_data",
+                "note": (f"only {len(rows)} scored rollup row(s) "
+                         f"(< {min_rows}); no boundaries proposed")}
+    by_level = {}
+    for r in rows:
+        by_level.setdefault(r["level_label"], []).append(r["score"])
+    level_summary = {lvl: {"rows": len(v), "min_score": round(min(v), 4),
+                           "max_score": round(max(v), 4)}
+                     for lvl, v in by_level.items()}
+    present = [lvl for lvl in LEVEL_ORDER if lvl in by_level]
+    if len(present) < 2:
+        return {**base, "status": "insufficient_variation",
+                "note": "scored rows only cover a single level; nothing "
+                        "to separate", "levels": level_summary}
+    boundaries, overlap = {}, []
+    for lo, hi in zip(present, present[1:]):
+        max_lo, min_hi = max(by_level[lo]), min(by_level[hi])
+        if max_lo >= min_hi:
+            overlap.append(f"{lo}/{hi} ({max_lo:.3f} >= {min_hi:.3f})")
+        else:
+            boundaries[f"{lo}->{hi}"] = round((max_lo + min_hi) / 2, 4)
+    if overlap:
+        return {**base, "status": "no_proposal_overlap",
+                "note": "adjacent level score groups overlap: "
+                        + "; ".join(overlap), "levels": level_summary}
+    return {**base, "status": "proposal", "boundaries": boundaries,
+            "levels": level_summary,
+            "power_warning": (f"{len(rows)} < {FIT_POWER_ROWS} rows: a "
+                              "pipeline demonstration, not a statistically "
+                              "powered fit"),
+            "note": "candidates only; applying requires a manual rule_v2 "
+                    "edit of src/scoring.py - this function never writes"}
+
+
 def main(argv=None):
     """Print the three calibration sections. Read-only."""
     print(f"=== calibration report: {RULE_VERSION} ===")
@@ -258,7 +471,35 @@ def main(argv=None):
     print(f"  status={emp['status']} completed={emp['completed_sessions']} "
           f"answered={emp['answered_items']} scored={emp['scored_rows']}")
     print(f"  {emp.get('note', '')}")
-    return {"violations": violations, "empirical": emp}
+    print("\n--- operating characteristics (THEORY: assumptions A1-A3, "
+          "not measured data) ---")
+    try:
+        for row in rollup_oc(p_grid=[0.50, 0.70, 0.85, 0.95]):
+            probs = row["probs"]
+            cells = " · ".join(f"{lvl} {probs[lvl]:.2f}"
+                               for lvl in LEVEL_ORDER)
+            print(f"  p={row['p']:.2f} ({row['model']}): {cells} | "
+                  f"overclaim {row['overclaim']:.2f}")
+        small = sub_skill_oc(3, p_grid=[0.70, 0.90])
+        for row in small:
+            print(f"  sub-skill n=3 p={row['p']:.2f}: "
+                  f"P(advanced)={row['p_advanced']:.3f} "
+                  f"(small-sample risk, same assumptions)")
+    except ValueError as e:
+        print(f"  skipped: {e}")
+    print("\n--- threshold fit (real rollup rows) ---")
+    fit = fit_thresholds()
+    print(f"  status={fit['status']} rows={fit['rows']}"
+          f"/min {fit['min_rows']}")
+    if fit.get("boundaries"):
+        for pair, value in fit["boundaries"].items():
+            print(f"  {pair}: {value}")
+    print(f"  {fit.get('note', '')}")
+    if fit.get("power_warning"):
+        print(f"  {fit['power_warning']}")
+    return {"violations": violations, "empirical": emp,
+            "oc": rollup_oc(p_grid=[0.50, 0.70, 0.85, 0.95]),
+            "fit": fit}
 
 
 if __name__ == "__main__":
