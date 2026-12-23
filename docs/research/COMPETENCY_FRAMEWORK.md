@@ -266,7 +266,12 @@ batch (nothing flipped) if any row fails; `submit_answer` feedback gains
 byte-identical in Arabic (option ids unchanged — verified). Also added
 `SCA_DB_PATH` env override in `config.py` so interactive UI smokes run
 against a throwaway database (survives `app.py`'s module reload).
-Tests: `tests/test_question_i18n.py` (26).
+Tests: `tests/test_question_i18n.py` (26). Production state (verified
+2026-12-23): the translation file covers all 31 production questions, but
+the loader has NOT been run against the production DB — `question_translations`
+holds **0 rows**; loading is the optional README step 6 (two-step gate),
+and until it runs the Arabic quiz serves English plus the caption (the
+designed absence, not a silent gap).
 
 **Implemented (P19):** the LLM provider (assumption A5 resolved). ONE
 deliberately narrow adapter — `src/llm_provider.OpenAICompatProvider`,
