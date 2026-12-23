@@ -242,6 +242,31 @@ the P15 UI and approved through the gate. Tests:
 form offers all six types with ar/en labels; production DB baseline
 unchanged (31 approved, integrity ok).
 
+**Implemented (P18):** Arabic question translations with a draft/approval
+gate (display-only). New table `question_translations` (migration 005)
+mirrors each English question with `lang='ar'` — the approved English rows
+are NEVER edited and remain the single grading source. Stored overlays
+carry display text only (`stem.ar`, mcq `options` with the SAME ids a/b/c/d,
+`explanation`); forbidden keys (`answer`, `tests`, `rubric`, …) are refused
+by construction. `src/question_i18n.py` loads
+`seeds/translations_ar_v1.json` (31 items, `source: llm:mimo-v2.6-flash`)
+all-or-nothing with structural checks only (Arabic script present, option
+ids match English order, explanation required when the English has one) —
+translation QUALITY is the human reviewer's job. Loading is idempotent:
+identical content keeps its status, changed content resets that row to
+`draft`; the loader can never write `approved`. Serving
+(`served_translation`) returns APPROVED rows only — draft ≡ missing to the
+learner (English fallback plus an honest `assess_no_translation` caption in
+Arabic UI). Approval is two-step: `python -m src.review
+--review-translations` prints EN vs AR side by side, then
+`--approve-translations` re-runs the self-check and refuses the WHOLE
+batch (nothing flipped) if any row fails; `submit_answer` feedback gains
+`explanation_ar`/`correct_answer_ar` only from approved rows. Grading is
+byte-identical in Arabic (option ids unchanged — verified). Also added
+`SCA_DB_PATH` env override in `config.py` so interactive UI smokes run
+against a throwaway database (survives `app.py`'s module reload).
+Tests: `tests/test_question_i18n.py` (26). Full suite: 373.
+
 ---
 
 ## 3. Proficiency Scale (calibrated in P14 — thresholds validated; data-fitting pipeline ready in P16, activation blocked on real sessions)

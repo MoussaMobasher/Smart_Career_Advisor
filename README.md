@@ -19,12 +19,15 @@
 6. راجع واعتمد الأسئلة (بوابة مراجعة بشرية):
    `python -m src.review` → اقرأ المخرجات → `python -m src.review --approve`
    (اختياري) تقرير معايرة العتبات: `python -m src.calibration`
+6. (اختياري) جهّز الترجمة العربية للأسئلة واعتمدها (بوابة خطوتين):
+   `python -m src.question_i18n` → `python -m src.review --review-translations` → `python -m src.review --approve-translations`
+   (بدونها يبقى نص الاختبار إنجليزيًا مع caption صريح في وضع العربية)
 7. شغّل التطبيق:
    `python -m streamlit run app.py`
-8. الاختبارات (347):
+8. الاختبارات (373):
    `python -m unittest discover -s tests -t . -v`
 
-## مراحل المنصة (P1–P17)
+## مراحل المنصة (P1–P18)
 
 | # | المرحلة | الملف الرئيسي |
 |---|---|---|
@@ -45,6 +48,7 @@
 | P15 | تعديل/إضافة/حذف الأسئلة من الواجهة | `src/bank_editor.py`, `app.py` |
 | P16 | خصائص تشغيل حتمية + خط أنابيب ملاءمة العتبات (لا يكتب أبدًا) | `src/calibration.py` |
 | P17 | مُقيِّما `scenario`/`practical` (rubric + أنماط قبول) | `src/assessment.py`, `src/seed.py`, `src/review.py` |
+| P18 | ترجمة الأسئلة العربية (draft → اعتماد خطوتين → خدمة للمعتمد فقط) | `src/question_i18n.py`, `seeds/translations_ar_v1.json` |
 
 ## شكل الـ Dataset المطلوب
 
@@ -65,8 +69,8 @@
 app.py               واجهة Streamlit (اختبار + نتائج + مستشار + مسارات + CV)
 run_pipeline.py      تنظيف + تحليل + تدريب بأمر واحد
 config.py            الإعدادات وحدود تنظيف البيانات وأوزان التوصية
-migrations/          ترحيلات SQLite مرقّمة (001..004)
-seeds/               بنك الأسئلة (JSON مُراجَع)
+migrations/          ترحيلات SQLite مرقّمة (001..005)
+seeds/               بنك الأسئلة (JSON مُراجَع) + الترجمات العربية (P18)
 src/data_processing  تنظيف وتوحيد البيانات
 src/analysis         التحليل والرسوم (outputs/)
 src/train_model      تدريب 4 نماذج ومقارنتها وحفظ الأفضل
@@ -74,7 +78,8 @@ src/recommender      التوصية + درجة التوافق + المهارات
 src/database         SQLite (مع ترحيلات متوافقة مع قواعد البيانات الحالية)
 src/migrations       مُشغّل الترحيلات (idempotent)
 src/seed             تحميل بنك الأسئلة (لا يعتمد تلقائيًا)
-src/review           مراجعة ذاتية الفحص + بوابة الاعتماد
+src/review           مراجعة ذاتية الفحص + بوابة الاعتماد (أسئلة + ترجمات)
+src/question_i18n    تحميل/فحص/اعتماد ترجمات الأسئلة العربية (P18)
 src/bank_editor      تعديل/إضافة/حذف الأسئلة من الواجهة (P15)
 src/calibration      معايرة وتحقق عتبات rule_v1 + خصائص تشغيل وfit (P14/P16)
 src/assessment       محرك الجلسات + graders حتمية
@@ -86,7 +91,7 @@ src/job_integration  مهام المهنة + المهارات الأساسية +
 src/cv_builder       سيرة ذاتية من الأدلة (ar/en)
 src/services         الـ Backend: التحقق والربط (facade)
 src/translations     عربي / English
-tests/               الاختبارات (347)
+tests/               الاختبارات (373)
 docs/graduation + docs/research   التقرير والسجلات والمصادر
 ```
 
