@@ -24,10 +24,11 @@
    (بدونها يبقى نص الاختبار إنجليزيًا مع caption صريح في وضع العربية)
 7. شغّل التطبيق:
    `python -m streamlit run app.py`
-8. الاختبارات (373):
+   (اختياري) لتفعيل مزوّد LLM قبل التشغيل — `$env:SCA_LLM_API_KEY="..."` و`$env:SCA_LLM_MODEL="gpt-4o-mini"` (و`SCA_LLM_BASE_URL` لأي بوابة متوافقة مثل DeepSeek/Ollama)؛ بدونها يبقى السرد من قوالب حتمية تمامًا كما قبل P19.
+8. الاختبارات (392):
    `python -m unittest discover -s tests -t . -v`
 
-## مراحل المنصة (P1–P18)
+## مراحل المنصة (P1–P19)
 
 | # | المرحلة | الملف الرئيسي |
 |---|---|---|
@@ -49,6 +50,7 @@
 | P16 | خصائص تشغيل حتمية + خط أنابيب ملاءمة العتبات (لا يكتب أبدًا) | `src/calibration.py` |
 | P17 | مُقيِّما `scenario`/`practical` (rubric + أنماط قبول) | `src/assessment.py`, `src/seed.py`, `src/review.py` |
 | P18 | ترجمة الأسئلة العربية (draft → اعتماد خطوتين → خدمة للمعتمد فقط) | `src/question_i18n.py`, `seeds/translations_ar_v1.json` |
+| P19 | مزوّد LLM متوافق مع OpenAI (HTTP خام بلا SDK، معطّل بلا مفتاح) | `src/llm_provider.py`, `src/services.py` |
 
 ## شكل الـ Dataset المطلوب
 
@@ -80,6 +82,7 @@ src/migrations       مُشغّل الترحيلات (idempotent)
 src/seed             تحميل بنك الأسئلة (لا يعتمد تلقائيًا)
 src/review           مراجعة ذاتية الفحص + بوابة الاعتماد (أسئلة + ترجمات)
 src/question_i18n    تحميل/فحص/اعتماد ترجمات الأسئلة العربية (P18)
+src/llm_provider     مزوّد LLM متوافق مع OpenAI — SCA_LLM_* (P19، اختياري)
 src/bank_editor      تعديل/إضافة/حذف الأسئلة من الواجهة (P15)
 src/calibration      معايرة وتحقق عتبات rule_v1 + خصائص تشغيل وfit (P14/P16)
 src/assessment       محرك الجلسات + graders حتمية
@@ -91,7 +94,7 @@ src/job_integration  مهام المهنة + المهارات الأساسية +
 src/cv_builder       سيرة ذاتية من الأدلة (ar/en)
 src/services         الـ Backend: التحقق والربط (facade)
 src/translations     عربي / English
-tests/               الاختبارات (373)
+tests/               الاختبارات (392)
 docs/graduation + docs/research   التقرير والسجلات والمصادر
 ```
 

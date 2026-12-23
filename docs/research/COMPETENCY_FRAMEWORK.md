@@ -77,7 +77,8 @@ an item cap — rule-based, **not IRT**, stated honestly.
 deterministic engines' outputs and never writes to them (enforced by test).
 Deterministic `facts` (weakest-first plan tiers, coverage, stored explanations)
 are authoritative (`agent_rule_v1`); an optional LLM provider (assumption A5,
-not yet chosen) may only rephrase the narrative and is persisted with
+resolved in P19 — `src/llm_provider.py`) may only rephrase the narrative and
+is persisted with
 `validation_status='draft'` until human review. All artifacts are audited in
 the `ai_artifacts` table (migration 003). Without a provider the agent is
 fully functional on templates — plain Python, no LangChain.
@@ -265,7 +266,35 @@ batch (nothing flipped) if any row fails; `submit_answer` feedback gains
 byte-identical in Arabic (option ids unchanged — verified). Also added
 `SCA_DB_PATH` env override in `config.py` so interactive UI smokes run
 against a throwaway database (survives `app.py`'s module reload).
-Tests: `tests/test_question_i18n.py` (26). Full suite: 373.
+Tests: `tests/test_question_i18n.py` (26).
+
+**Implemented (P19):** the LLM provider (assumption A5 resolved). ONE
+deliberately narrow adapter — `src/llm_provider.OpenAICompatProvider`,
+an OpenAI-compatible `POST {base}/chat/completions` client built ONLY on
+the standard library (`urllib`, no SDK, no new dependency, no
+LangChain/CrewAI): any compatible gateway works (OpenAI, DeepSeek, Groq,
+Azure-compatible proxies, local Ollama/LM-Studio) via
+`SCA_LLM_BASE_URL`. Configuration is lazy environment variables:
+`SCA_LLM_API_KEY` + `SCA_LLM_MODEL` enable it (optional
+`SCA_LLM_BASE_URL`, `SCA_LLM_TIMEOUT` — invalid values fall back to
+defaults, never crash); ABSENT -> `from_env()` returns None and the
+system behaves exactly as before P19 (deterministic templates,
+`validation_status='final'`). `complete(system, user)` raises `LLMError`
+on HTTP/network/shape/empty failures with the API key REDACTED (`***`) —
+the agent/CV catch it, fall back to their template, and record the error
+in the artifact; a flaky provider never breaks the app. Wiring:
+`CareerService.advisor`/`cv_builder` now pass `llm_provider.from_env()`
+(duck type `.name` + `.complete()` unchanged), and the advisor page shows
+an honest status caption via `llm_status()` (provider name only — never
+the key). Governance unchanged and re-tested: LLM output is stored
+`generation='llm'`, `validation_status='draft'`, facts byte-identical to
+the template run, and no evidence table is ever touched. Tests:
+`tests/test_llm_provider.py` (19) — request shape/auth, every failure
+mode redacted, no-env == template (byte-level), draft + facts equality,
+fallback + error recording, evidence untouched, CV path. Verified
+headlessly: advisor smoke in two processes (off/on) with faked urlopen —
+caption ar/en, draft artifact with the provider narrative, correct
+`/chat/completions` POST; production DB untouched. Full suite: 392.
 
 ---
 
