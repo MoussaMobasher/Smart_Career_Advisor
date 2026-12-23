@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config import DB_PATH  # noqa: E402
 from src.database import Database  # noqa: E402
+from src.question_i18n import served_translation  # noqa: E402
 from src.sandbox import run_code  # noqa: E402
 from src.scoring import update_proficiency  # noqa: E402
 
@@ -337,9 +338,16 @@ def correct_answer_of(question_type, payload):
 
 
 # ------------------------------------------------------------- helpers
-def _public_question(row):
+def _public_question(row, translation=None):
     """Sanitize a question for delivery: never leak answer/expected_output/
-    explanation before the student has submitted."""
+    explanation before the student has submitted.
+
+    `translation` (P18) is the APPROVED Arabic display text, or None. It is
+    display-only: `stem_ar` is the Arabic stem, `payload_ar` carries the
+    translated mcq options with the SAME option ids (so grading is
+    untouched). Explanations are never shipped here - they belong to the
+    post-submit feedback, exactly like the English explanation.
+    """
     qtype = row["question_type"]
     raw = json.loads(row["payload"])
     if qtype == "mcq":
@@ -360,6 +368,13 @@ def _public_question(row):
     else:
         public_payload = {}
     stem = json.loads(row["stem"])
+    stem_ar = None
+    payload_ar = None
+    if translation:
+        stem_ar = translation.get("stem_ar")
+        overlay = translation.get("overlay") or {}
+        if qtype == "mcq" and overlay.get("options"):
+            payload_ar = {"options": overlay["options"]}
     return {
         "session_id": row["session_id"],
         "question_id": row["question_id"],
@@ -369,7 +384,9 @@ def _public_question(row):
         "position": row["position"],
         "sub_skill_key": row["sub_skill_key"],
         "stem": stem,
+        "stem_ar": stem_ar,
         "payload": public_payload,
+        "payload_ar": payload_ar,
     }
 
 
@@ -525,7 +542,9 @@ class AssessmentService:
             nxt["session_id"] = session_id
             nxt["position"] = position
             nxt["asked_difficulty"] = nxt["difficulty"]
-            return _public_question(nxt)
+            # P18: approved Arabic display text only (draft = not served)
+            translation = served_translation(c, nxt["question_id"])
+            return _public_question(nxt, translation=translation)
 
     # ----------------------------------------------------------- grade
     def submit_answer(self, session_id, question_id, answer_text):
@@ -610,6 +629,23 @@ class AssessmentService:
             else:
                 # scenario: rubric never revealed (P17)
                 correct_answer = None
+            feedback = {"explanation": row["explanation"],
+                        "correct_answer": correct_answer}
+            # P18: Arabic feedback comes ONLY from an approved translation;
+            # the English values above remain the fallback, and grading
+            # itself never reads the translation (single source: payload).
+            translation = served_translation(c, question_id)
+            if translation:
+                overlay = translation.get("overlay") or {}
+                if overlay.get("explanation"):
+                    feedback["explanation_ar"] = overlay["explanation"]
+                if row["question_type"] == "mcq" and \
+                        isinstance(correct_answer, str):
+                    for opt in overlay.get("options") or []:
+                        if isinstance(opt, dict) and \
+                                opt.get("id") == correct_answer:
+                            feedback["correct_answer_ar"] = opt.get("text")
+                            break
             return {
                 "session_id": session_id,
                 "question_id": question_id,
@@ -617,8 +653,7 @@ class AssessmentService:
                 "is_correct": grade["is_correct"],
                 "score": grade["score"],
                 "evidence": grade["evidence"],
-                "feedback": {"explanation": row["explanation"],
-                             "correct_answer": correct_answer},
+                "feedback": feedback,
             }
 
     # -------------------------------------------------------- complete

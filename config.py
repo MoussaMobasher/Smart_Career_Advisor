@@ -1,4 +1,5 @@
 """Central configuration for Smart Career Advisor."""
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -15,7 +16,11 @@ OCCUPATION_MAPPING = DOCS_RESEARCH / "occupation_mapping.csv"   # P1 mapping
 PROCESSED_FILE = DATA_PROCESSED / "jobs_clean.csv"
 REPORT_FILE = DATA_PROCESSED / "cleaning_report.json"
 MODEL_FILE = MODELS_DIR / "best_model.joblib"
-DB_PATH = DB_DIR / "career_advisor.db"
+# Database location. SCA_DB_PATH overrides it so tests / interactive UI smokes
+# can point the app at a throwaway database. It must be an environment
+# variable (not a patched attribute) because app.py's _reload_backend
+# re-imports this module on every boot. Unset -> identical to before.
+DB_PATH = Path(os.environ.get("SCA_DB_PATH") or (DB_DIR / "career_advisor.db"))
 
 # Data preparation settings
 MIN_JOBS_PER_TITLE = 30     # job titles with fewer postings are dropped

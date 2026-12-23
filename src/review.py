@@ -20,6 +20,8 @@ What the automated check can and cannot prove:
 
 Run from the project root:
   python -m src.review [--status draft|approved|all] [--key SUB-KEY] [--approve]
+  python -m src.review --review-translations     # read Arabic vs English (P18)
+  python -m src.review --approve-translations     # only after reading it
 """
 import json
 import sys
@@ -327,6 +329,40 @@ def _approve(path):
     return approve_all(path)
 
 
+# ------------------------------------------------- translations gate (P18)
+def review_translations(path=DB_PATH, status="all"):
+    """Print every stored Arabic translation next to its English stem
+    (READ-ONLY, no writes). This is the human step of the two-step gate:
+    read it, then run --approve-translations.
+
+    The automated part only proves the structure is sound (Arabic present,
+    mcq option ids match the English ones, no answer key smuggled into the
+    overlay) - it cannot judge whether the Arabic is good translation, so
+    approval is never automatic.
+    """
+    from src.question_i18n import verify_translations
+    items = verify_translations(path, status=status)
+    with_issues = 0
+    for item in items:
+        print(f"[{item['status']}] {item['question_key']} "
+              f"({item['question_type']}) · source={item['source']}")
+        print(f"  EN: {item['stem_en']}")
+        print(f"  AR: {item['stem_ar'] or '(none)'}")
+        if item["overlay"]:
+            print("  overlay: " + json.dumps(item["overlay"],
+                                             ensure_ascii=False))
+        if item["issues"]:
+            with_issues += 1
+            for msg in item["issues"]:
+                print(f"  !! ISSUE: {msg}")
+        else:
+            print("  ok: structural self-check passed")
+        print("-" * 72)
+    print(f"reviewed {len(items)} translation(s), {with_issues} "
+          f"with issues")
+    return {"total": len(items), "with_issues": with_issues}
+
+
 def main(argv=None):
     import argparse
     parser = argparse.ArgumentParser(
@@ -337,8 +373,28 @@ def main(argv=None):
                         help="only questions whose key contains this text")
     parser.add_argument("--approve", action="store_true",
                         help="flip draft -> approved (ONLY after human review)")
+    parser.add_argument("--review-translations", action="store_true",
+                        help="print stored Arabic translations next to the "
+                             "English stems (read-only, P18)")
+    parser.add_argument("--approve-translations", action="store_true",
+                        help="flip draft -> approved for translations "
+                             "(prints the review first; ONLY after a human "
+                             "read it)")
     parser.add_argument("--db", default=str(DB_PATH))
     args = parser.parse_args(argv)
+    if args.review_translations or args.approve_translations:
+        review_translations(path=args.db)
+        if args.approve_translations:
+            from src.question_i18n import approve_translations
+            try:
+                res = approve_translations(args.db)
+            except ValueError as e:
+                print(str(e))
+                return 1
+            print(f"approved {res['approved']} Arabic translation(s) "
+                  f"(human review recorded by running "
+                  f"--approve-translations)")
+        return 0
     review(path=args.db, status=args.status, key=args.key,
            approve=args.approve)
     return 0

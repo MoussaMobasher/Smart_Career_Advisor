@@ -1,0 +1,303 @@
+{
+  "seed_version": 1,
+  "lang": "ar",
+  "note": "Phase P18. Arabic translation of the 31 approved questions: stems for every type, plus mcq options and explanations where the English question has them. This is AI-generated content, so every row loads as status='draft' and is NEVER served until a human runs `python -m src.review --review-translations` to read it and then `--approve-translations`. Code, hidden tests, expected outputs, reference solutions and answer keys are deliberately NOT translated: the English payload stays the single grading source, and an overlay may only carry display strings with the SAME option ids.",
+  "source": "llm:mimo-v2.6-flash",
+  "translations": [
+    {
+      "question_key": "PY-01-q01",
+      "stem": {"ar": "ما قيمة المتغير x بعد تنفيذ الكود التالي؟\n\nx = 5\nx = x + 3"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "5"},
+          {"id": "b", "text": "8"},
+          {"id": "c", "text": "5 + 3"},
+          {"id": "d", "text": "يُرفع خطأ NameError"}
+        ],
+        "explanation": "العبارة الثانية تعيد ربط الاسم x بالقيمة 5 + 3 = 8. عملية الإسناد لا تنتج النص '5 + 3' أبدًا ما لم يكن كلا الطرفين نصيًا (str)."
+      }
+    },
+    {
+      "question_key": "PY-01-q02",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "يُربط b بالقيمة 10 عند تنفيذ 'b = a'؛ إعادة ربط a لاحقًا لا تغيّر قيمة b."
+      }
+    },
+    {
+      "question_key": "PY-01-q03",
+      "stem": {"ar": "أي مما يلي يُعد اسم متغير (معرّف) صحيحًا في بايثون؟"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "2nd_value"},
+          {"id": "b", "text": "my-var"},
+          {"id": "c", "text": "total_sum"},
+          {"id": "d", "text": "class"}
+        ],
+        "explanation": "يجب أن تبدأ المعرّفات بحرف أو شرطة سفلية، وأن تحتوي على حروف وأرقام وشرطات سفلية فقط. المعرّف '2nd_value' يبدأ برقم، و'my-var' تحتوي على شرطة، و'class' كلمة محجوزة (keyword)."
+      }
+    },
+    {
+      "question_key": "PY-02-q01",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "في بايثون 3، المعامل / هو قسمة حقيقية (true division) ويعيد دائمًا قيمة من نوع float حتى لو كان الطرفان عددًا صحيحين."
+      }
+    },
+    {
+      "question_key": "PY-02-q02",
+      "stem": {"ar": "ما القيمة التي تُرجعها الدالة int(\"42\")؟"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "42 (عدد صحيح int)"},
+          {"id": "b", "text": "\"42\" (نص str)"},
+          {"id": "c", "text": "42.0 (عدد عشري float)"},
+          {"id": "d", "text": "يُرفع خطأ ValueError"}
+        ],
+        "explanation": "الدالة int() تحلل نصًا عشريًا إلى عدد صحيح. الدالة float(\"42\") كانت سترجع 42.0؛ بينما \"42\" + 1 تُثير خطأ TypeError."
+      }
+    },
+    {
+      "question_key": "PY-02-q03",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "int(\"3\") تساوي 3؛ وعند جمع عدد عشري تُرفع النتيجة إلى 5.5 من نوع float."
+      }
+    },
+    {
+      "question_key": "PY-03-q01",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "القيمة 0 تعتبر كاذبة (falsy) في بايثون، لذا يُنفَّد فرع else. من القيم الشائعة، الحاويات الفارغة و None و '' و 0 و 0.0 و False فقط هي كاذبة."
+      }
+    },
+    {
+      "question_key": "PY-03-q02",
+      "stem": {"ar": "ما قيمة التعبير: 5 > 3 == 3 ؟"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "True (صحيح)"},
+          {"id": "b", "text": "False (خطأ)"},
+          {"id": "c", "text": "يُرفع خطأ TypeError"},
+          {"id": "d", "text": "3"}
+        ],
+        "explanation": "المقارنات تتسلسل (chain) في بايثون: 5 > 3 == 3 تعني (5 > 3) و (3 == 3)، أي True و True. الخطأ الشائع هو قراءتها من اليسار إلى اليمين كـ ((5 > 3) == 3) أي (True == 3) وهي False."
+      }
+    },
+    {
+      "question_key": "PY-03-q03",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "هاتان عبارتان if مستقلتان وليس if/elif. الشرط الأول صحيح (يطبع A)؛ والشرط الثاني خاطئ (لا يُطبع B)."
+      }
+    },
+    {
+      "question_key": "PY-04-q01",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "الدالة range(1, 5) تُنتج 1، 2، 3، 4 (قيمة الإيقاف مستثناة): أي 1+2+3+4 = 10."
+      }
+    },
+    {
+      "question_key": "PY-04-q02",
+      "stem": {"ar": "كم مرة يُنفَّذ جسم الحلقة، وبأي قيم لـ i؟\n\nfor i in range(3):\n    print(i)"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "3 مرات: 0, 1, 2"},
+          {"id": "b", "text": "3 مرات: 1, 2, 3"},
+          {"id": "c", "text": "مرتين: 0, 1"},
+          {"id": "d", "text": "4 مرات: 0, 1, 2, 3"}
+        ],
+        "explanation": "الدالة range(3) تبدأ من 0 افتراضيًا وتتوقف قبل 3، فتُنتج 0، 1، 2."
+      }
+    },
+    {
+      "question_key": "PY-04-q03",
+      "stem": {"ar": "ماذا يطبع هذا الكود (سطر واحد لكل سطر من المخرجات)؟"},
+      "overlay": {
+        "explanation": "عند i = 0 تكون الحلقة الداخلية range(0) فارغة؛ وعند i = 1 تُنفَّذ الحلقة الداخلية مرة واحدة بقيمة j = 0 فتطبع '1 0'."
+      }
+    },
+    {
+      "question_key": "PY-04-q04",
+      "stem": {"ar": "اكتب برنامجًا يقرأ عددًا صحيحًا واحدًا n من المدخلات القياسية ويطبع مجموع 1 + 2 + ... + n. استخدم سطري معالجة المدخلات بالضبط كما في الكود المبدئي."},
+      "overlay": {
+        "explanation": "الدالة sum(range(1, n + 1)) تجمع الأعداد من 1 إلى n شاملة؛ قيمة الإيقاف في range مستثناة، لذا نحتاج n + 1."
+      }
+    },
+    {
+      "question_key": "PY-05-q01",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟\n\ndef f(x, acc=[]):\n    acc.append(x)\n    return acc\n\nprint(f(1), f(2))"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "[1] [2]"},
+          {"id": "b", "text": "[1, 2] [1, 2]"},
+          {"id": "c", "text": "[1] [1]"},
+          {"id": "d", "text": "يُرفع خطأ TypeError: الوسيط الافتراضي يجب ألا يكون قابلًا للتعديل"}
+        ],
+        "explanation": "القائمة الافتراضية تُنشأ مرة واحدة عند تعريف الدالة وتُشارك بين جميع الاستدعاءات، لذا يرى الاستدعاء الثاني القائمة تحتوي بالفعل على 1. لا تستخدم أبدًا وسيطًا افتراضيًا قابلًا للتعديل (mutable)."
+      }
+    },
+    {
+      "question_key": "PY-05-q02",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "الاستدعاء الداخلي double(3) يُرجع 6؛ ثم الاستدعاء الخارجي double(6) يُرجع 12."
+      }
+    },
+    {
+      "question_key": "PY-05-q03",
+      "stem": {"ar": "ماذا تفعل عبارة return؟"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "تطبع القيمة إلى وحدة التحكم (الكونسول)"},
+          {"id": "b", "text": "تُنهي الدالة وتعيد القيمة إلى من استدعاها"},
+          {"id": "c", "text": "تخزّن القيمة في متغير عام (global)"},
+          {"id": "d", "text": "تُعيد تشغيل الدالة من البداية"}
+        ],
+        "explanation": "عبارة return تُنهي تنفيذ الدالة فورًا وتعيد القيمة المعطاة إلى مكان الاستدعاء. الطباعة (print) أثر جانبي منفصل."
+      }
+    },
+    {
+      "question_key": "PY-06-q01",
+      "stem": {"ar": "داخل طريقة (method) خاصة بكائن، ماذا يُشير إليه self؟"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "الصنف (class) نفسه"},
+          {"id": "b", "text": "الكائن الحالي الذي استُدعيت عليه الطريقة"},
+          {"id": "c", "text": "الصنف الأب"},
+          {"id": "d", "text": "متغير عام على مستوى الوحدة (module)"}
+        ],
+        "explanation": "القيمة self هي الوسيط الأول في الطريقة الخاصة، وترتبط بالكائن الذي استُدعيت عليه الطريقة، مما يتيح الوصول إلى خصائصه (self.x)."
+      }
+    },
+    {
+      "question_key": "PY-06-q02",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "كل استدعاء لـ inc() يزيد الخاصية self.n بمقدار واحد، لذا بعد استدعاءين تكون c.n تساوي 2."
+      }
+    },
+    {
+      "question_key": "PY-06-q03",
+      "stem": {"ar": "مع تعريف 'class Dog:'، أي سطر يُنشئ كائنًا (instance) من الصنف؟"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "class Dog:"},
+          {"id": "b", "text": "dog = Dog()"},
+          {"id": "c", "text": "def Dog():"},
+          {"id": "d", "text": "import Dog"}
+        ],
+        "explanation": "استدعاء اسم الصنف كدالة (Dog()) يُنشئ كائنًا جديدًا؛ أما 'class Dog:' فتعرف الصنف، و'def Dog():' كانت ستتعرف دالة تحمل ذلك الاسم."
+      }
+    },
+    {
+      "question_key": "PY-07-q01",
+      "stem": {"ar": "ماذا يطبع هذا الكود (سطر واحد لكل سطر من المخرجات)؟"},
+      "overlay": {
+        "explanation": "التعبير 1 / 0 يُثير ZeroDivisionError، لذا يُنفَّذ أول معالج مطابق ويطبع 'caught'. كتلة finally تُنفَّذ دائمًا وتطبع 'done'."
+      }
+    },
+    {
+      "question_key": "PY-07-q02",
+      "stem": {"ar": "يستدعي الكود int(user_input) حيث قد تكون القيمة 'abc'. أي معالج (except) هو الأنسب؟"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "except:"},
+          {"id": "b", "text": "except ValueError:"},
+          {"id": "c", "text": "except as e:"},
+          {"id": "d", "text": "except KeyboardInterrupt:"}
+        ],
+        "explanation": "الدالة int('abc') تُثير خطأ ValueError. التقاط النوع المحدد يوثّق الخطأ المتوقع؛ أما except الفارغ فيخفي الأخطاء الحقيقية وقد يبتلع KeyboardInterrupt/SystemExit."
+      }
+    },
+    {
+      "question_key": "PY-07-q03",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "كتلة else تُنفَّذ فقط عندما لا يحدث استثناء؛ هنا حدث ValueError، لذا يُنفَّد فرع except ويطبع 'bad'."
+      }
+    },
+    {
+      "question_key": "PY-07-q04",
+      "stem": {"ar": "يجب أن يطبع البرنامج أدناه 'ok' عندما تُحوَّل المدخلات إلى عدد صحيح بنجاح، و'error' في الحالات الأخرى، لكنه يتعطل عند المدخلات الخاطئة. اكتشف الخطأ وسلّم البرنامج الكامل المصحح."},
+      "overlay": {
+        "explanation": "الدالة int('abc') تُثير خطأ ValueError وليس TypeError، لذا لا يطابق المعالج أي استثناء وينهار البرنامج. اقطع (catch) الاستثناء الذي تثيره العملية فعليًا."
+      }
+    },
+    {
+      "question_key": "PY-08-q01",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "الإسناد d['c'] = 3 يضيف مفتاحًا ثالثًا، لذا len(d) تساوي 3."
+      }
+    },
+    {
+      "question_key": "PY-08-q02",
+      "stem": {"ar": "أي من هذه الحاويات المدمجة غير قابلة للتعديل (immutable)؟"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "list"},
+          {"id": "b", "text": "set"},
+          {"id": "c", "text": "tuple"},
+          {"id": "d", "text": "dict"}
+        ],
+        "explanation": "لا يمكن تغيير عناصر tuple بعد إنشائه؛ أما list و set و dict فكلها قابلة للتعديل. (النصوص strings والبايتات bytes غير قابلة للتعديل أيضًا.)"
+      }
+    },
+    {
+      "question_key": "PY-08-q03",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "التقطيع [1:3] يشمل الفهرس 1 ويستثني الفهرس 3، فتُرجع العناصر 2 و 3."
+      }
+    },
+    {
+      "question_key": "PY-08-q04",
+      "stem": {"ar": "اكتب برنامجًا يقرأ سطرًا واحدًا من أعداد صحيحة مفصولة بمسافات ويطبع أكبرها."},
+      "overlay": {
+        "explanation": "الدالة max(nums) تُرجع أكبر عنصر؛ كما تعمل مع قائمة عنصر واحد وبالأعداد السالبة."
+      }
+    },
+    {
+      "question_key": "PY-09-q01",
+      "stem": {"ar": "ما التعقيد الزمني المُخفَّف (amortized) لإضافة عنصر واحد إلى نهاية قائمة list في بايثون؟"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "O(1) مُخفَّف (amortized)"},
+          {"id": "b", "text": "O(n)"},
+          {"id": "c", "text": "O(log n)"},
+          {"id": "d", "text": "O(n^2)"}
+        ],
+        "explanation": "قوائم بايثون تُخصّص مساحة زائدة، لذا تكون الإضافة O(1) في المتوسط؛ عملية التكبير نادرًا ما تكلّف O(n) وتتوزّع هذه التكلفة على الإضافات (amortized)."
+      }
+    },
+    {
+      "question_key": "PY-09-q02",
+      "stem": {"ar": "ماذا يطبع هذا الكود؟"},
+      "overlay": {
+        "explanation": "الدالة set() تزيل التكرارات، لذا تتحول ['a', 'b', 'a'] إلى {'a', 'b'} ويكون الطول 2. هذه الطريقة تكلّف O(n) بالنسبة لعدد الكلمات."
+      }
+    },
+    {
+      "question_key": "PY-09-q03",
+      "stem": {"ar": "عليك إيجاد أكبر قيمة في قائمة غير مرتبة من n عددًا بأقل تكلفة في أسوأ الحالات. أي نهج هو الأفضل؟"},
+      "overlay": {
+        "options": [
+          {"id": "a", "text": "ترتيب القائمة ثم أخذ العنصر الأخير: O(n log n)"},
+          {"id": "b", "text": "مرور واحد مع الاحتفاظ بأكبر قيمة مؤقتة: O(n)"},
+          {"id": "c", "text": "مقارنة كل زوج من العناصر: O(n^2)"},
+          {"id": "d", "text": "اختيار عناصر عشوائية حتى تبدو قيمة كبيرة بما فيه الكفاية"}
+        ],
+        "explanation": "المرور الواحد مع الاحتفاظ بأكبر قيمة يزور كل عنصر مرة واحدة (O(n)) ودائمًا صحيح؛ الترتيب أبطأ بشكل أساسي (asymptotically) والمقارنة الثنائية أسوأ. أخذ عينات عشوائية لا يضمن نتيجة صحيحة."
+      }
+    },
+    {
+      "question_key": "PY-09-q04",
+      "stem": {"ar": "اكتب برنامجًا يقرأ عددًا صحيحًا n، ثم سطرًا ثانيًا من n أعداد صحيحة، ويطبع كم عددًا مختلفًا (مميزًا) ظهر بينها."},
+      "overlay": {
+        "explanation": "الدالة set(nums) تزيل التكرارات، لذا len(set(nums)) يعدّ القيم المميزة بتكلفة O(n)."
+      }
+    }
+  ]
+}

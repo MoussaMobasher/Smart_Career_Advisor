@@ -952,12 +952,24 @@ elif page == "assess":
             st.caption(tr("assess_question_meta").format(
                 d=q["difficulty"], sub=q["sub_skill_key"]))
             st.info(tr("assess_single_attempt"))
-            st.markdown(q["stem"].get("en") or "")
+            # P18: approved Arabic stem when the UI is in Arabic; otherwise
+            # (or when no approved translation exists) show English + note.
+            stem_text = q["stem"].get("en") or ""
+            if lang == "ar":
+                if q.get("stem_ar"):
+                    stem_text = q["stem_ar"]
+                else:
+                    st.caption(tr("assess_no_translation"))
+            st.markdown(stem_text)
 
             payload = q["payload"]
             answer = None
             if q["question_type"] == "mcq":
                 options = payload.get("options") or []
+                if lang == "ar" and (q.get("payload_ar") or {}).get("options"):
+                    # approved Arabic options carry the SAME ids, so the
+                    # submitted answer and the grade are unchanged
+                    options = q["payload_ar"]["options"]
                 ids = [o["id"] for o in options]
                 labels = {o["id"]: f"{o['id']}) {o.get('text', '')}"
                           for o in options}
@@ -1014,11 +1026,20 @@ elif page == "assess":
                     else tr("assess_incorrect"))
                 st.caption(f"{tr('assess_scored')}: {fb['score'] * 100:.0f}%")
                 feedback = fb.get("feedback") or {}
-                if not fb["is_correct"] and feedback.get("correct_answer"):
+                # P18: Arabic feedback only from the approved translation,
+                # English stays the fallback (same values, other language).
+                shown_answer = feedback.get("correct_answer")
+                shown_explanation = feedback.get("explanation")
+                if lang == "ar":
+                    shown_answer = (feedback.get("correct_answer_ar")
+                                    or shown_answer)
+                    shown_explanation = (feedback.get("explanation_ar")
+                                         or shown_explanation)
+                if not fb["is_correct"] and shown_answer:
                     st.markdown(f"**{tr('assess_correct_answer')}:** "
-                                f"`{feedback['correct_answer']}`")
-                if feedback.get("explanation"):
-                    st.caption(str(feedback["explanation"]))
+                                f"`{shown_answer}`")
+                if shown_explanation:
+                    st.caption(str(shown_explanation))
                 if st.button(tr("assess_next"), key="assess_next_btn",
                              type="primary"):
                     st.session_state.assess_q = None
