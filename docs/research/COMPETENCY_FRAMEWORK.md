@@ -296,6 +296,38 @@ headlessly: advisor smoke in two processes (off/on) with faked urlopen —
 caption ar/en, draft artifact with the provider narrative, correct
 `/chat/completions` POST; production DB untouched. Full suite: 392.
 
+**Implemented (P20):** the ESCO cross-reference (final open data action in
+`SOURCES.md §3` closed). The manual download completed 2026-12-23 —
+ESCO **v1.2.1** (European Commission, `CC BY 4.0`), zip SHA-256 recorded
+in `SOURCES.md §1.2` and asserted against the constant in `src/esco.py`.
+`src/esco.py` is deliberately narrow and read-only: plain `csv`, lazy
+indexes, **nothing loads until first use**, and if the files are absent
+everything reports unavailable and the product renders exactly as before
+P20 (no block, no error, no placeholder). Matching is **normalised
+literal only** — lowercase, punctuation → space, whitespace collapsed —
+never fuzzy: an unmatched query produces nothing instead of a guess (the
+same honest rule as the O*NET gap matching), ESCO's own alt/hidden labels
+count because they are ESCO's own synonyms, and conflicts resolve to the
+first row (documented). Only `essential` relations are shown (never
+`optional` — the label must not overstate). The occupation brief gains an
+`esco` field: `None` on no-match (every P10/P11 consumer unchanged), else
+a block carrying the preferred label, ISCO group, essential-skill labels,
+and attribution (`ESCO v1.2.1 · CC BY 4.0 · exact-name match only`) that
+the UI renders with the attribution caption; three ar/en UI strings were
+added. ESCO never writes to the database (asserted: evidence/proficiency
+counts unchanged across matched and unmatched briefs). CLI:
+`python -m src.esco --report` prints provenance + honest coverage (our
+titles: 14/30 literal matches; sub-skills: 0/9 — reported as-is). Data
+stays gitignored under `data/`. Tests: `tests/test_esco.py` (23) —
+unavailable/half-downloaded never crash, literal-only matching on
+fixtures and on the real dataset, `optional` excluded, zip hash vs
+recorded provenance, brief integration (block/None + no writes), CLI,
+UI strings. Verified interactively (AppTest, temp DB): match → block +
+expander + O*NET table intact; no match → no block; English labels —
+production untouched. AppTest gotcha documented in the smoke: widget
+proxies go stale across reruns (re-acquire after each run). Full suite:
+415.
+
 ---
 
 ## 3. Proficiency Scale (calibrated in P14 — thresholds validated; data-fitting pipeline ready in P16, activation blocked on real sessions)

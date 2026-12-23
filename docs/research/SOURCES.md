@@ -52,7 +52,7 @@
 | Retrieved (pages) | **2026-12-20** |
 | License | Free of charge for any purpose; content licensed **CC BY 4.0** unless otherwise indicated (ESCO copyright notice: https://esco.ec.europa.eu/en/copyright-notice-esco-skills-competences; EU reuse rules: Commission Decision 2011/833/EU) |
 | Source URLs | Classification: https://esco.ec.europa.eu/en/classification · Download: https://esco.ec.europa.eu/en/use-esco/download · API: https://esco.ec.europa.eu/en/use-esco/use-esco-services-api |
-| Local copy | **Not yet downloaded** — download requires selecting a package, accepting a privacy statement, and entering an email address to receive the link (manual step, see §3) |
+| Local copy | **Downloaded 2026-12-23** (manual email flow, §3): `data/external/esco/ESCO dataset - v1.2.1 - classification - en - csv.zip` → extracted to `data/external/esco/v1.2.1/` (19 CSV files). SHA-256 (zip): `f9761b0b52be1828b38a3e5e0ae59a93a7b0ce358bc800f52f57a8b002adeb3e`. Parsed by `src/esco.py` (read-only, exact-name matching only). |
 
 **Download options:** 28 ESCO languages; formats RDF, TTL, ODS, **CSV**, XML, JSON-LD; filters allow selecting only occupations or only skills.
 
@@ -99,7 +99,7 @@ Every piece of assessment content must be tagged with exactly one class (per ori
 
 ## 3. Open Actions (P1 backlog)
 
-- [ ] ESCO download (manual email flow): select **v1.2.1**, content = occupations + skills & competences, format **CSV**, language **English**; store in `data/external/esco/`; record file hashes here.
+- [x] ESCO download (manual email flow): select **v1.2.1**, content = occupations + skills & competences, format **CSV**, language **English**; store in `data/external/esco/`; record file hashes here. — **Done 2026-12-23**: zip SHA-256 `f9761b0b52be1828b38a3e5e0ae59a93a7b0ce358bc800f52f57a8b002adeb3e` (matches the hash constant in `src/esco.py`, asserted by `tests/test_esco.py`); extract = 3,043 occupations · 13,960 skills · 67,600 essential relations.
 - [ ] Check and register the Kaggle LinkedIn dataset license (assumption A2).
 - [ ] Decide whether to register for O*NET Web Services (only if live lookups become necessary).
 - [ ] Re-verify all source versions at each release (O*NET updates quarterly; ESCO annually).
@@ -133,5 +133,10 @@ What the platform's "job integration" does and does **not** claim:
    are compared to O*NET tool names by lower-cased exact match. No fuzzy
    matching: `MySQL` does **not** silently satisfy `sql` (a false "matched"
    would overstate readiness). Extending the alias map is future work.
-5. **ESCO still pending** (§3): until the manual download completes, no ESCO
-   concepts appear anywhere in the product.
+5. **ESCO cross-reference is literal-match only (P20).** The download
+   completed 2026-12-23 (§1.2/§3); `src/esco.py` now offers an optional
+   read-only cross-reference in the occupation brief — matched ONLY when a
+   title's normalised literal equals one of ESCO's own labels (no fuzzy
+   matching, same honest rule as §5.4), always shown with attribution
+   (version + `CC BY 4.0`), `essential` relations only, and ESCO never
+   writes to the database. Unmatched titles show no ESCO block at all.
