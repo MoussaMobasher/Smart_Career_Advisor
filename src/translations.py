@@ -324,6 +324,8 @@ TEXTS = {
         "advisor_no_artifact": "Nothing generated yet — press Generate.",
         "advisor_final": "Deterministic (final)",
         "advisor_draft": "AI wording — draft awaiting review",
+        "advisor_llm_on": "LLM: {provider} — narratives are AI wording (draft until reviewed).",
+        "advisor_llm_off": "LLM: not configured — narratives use deterministic templates (final).",
         "advisor_facts": "Source facts", "advisor_history": "Artifact history",
         "cv_download_pdf": "Download CV (PDF)",
         # ---- P13: question-bank review gate (admin UI) ----
@@ -681,6 +683,8 @@ TEXTS = {
         "advisor_no_artifact": "لم يُنشأ شيء بعد — اضغط إنشاء.",
         "advisor_final": "حتمي (نهائي)",
         "advisor_draft": "صياغة AI — مسودة بانتظار المراجعة",
+        "advisor_llm_on": "LLM: {provider} — النصوص صياغة AI (مسودة حتى المراجعة).",
+        "advisor_llm_off": "LLM: غير مُهيّأ — النصوص من قوالب حتمية (نهائي).",
         "advisor_facts": "الأرقام المصدرية", "advisor_history": "سجل الإنتاج",
         "cv_download_pdf": "تنزيل السيرة (PDF)",
         # ---- P13: بوابة مراجعة بنك الأسئلة (واجهة المسؤول) ----

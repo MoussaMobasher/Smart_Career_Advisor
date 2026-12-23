@@ -16,6 +16,7 @@ from src.job_integration import (OccupationIntel, build_skill_gap,  # noqa: E402
 from src.scoring import get_profile  # noqa: E402
 from src.security import hash_password, verify_password  # noqa: E402
 from src.recommender import ModelNotReady, Recommender, load_bundle  # noqa: E402
+from src import llm_provider  # noqa: E402  # P19: configured LLM or None
 
 EMAIL_RE = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 EDU_RE = re.compile(r"(?:\.edu(?:\.[a-z]{2,})?|\.ac\.[a-z]{2,})$")
@@ -211,15 +212,22 @@ class CareerService:
     def cv_builder(self):
         if self._cv_builder is None:
             from src.cv_builder import CVBuilder
-            self._cv_builder = CVBuilder(db=self.db)
+            # P19: pass the configured provider (None when SCA_LLM_* unset ->
+            # identical template behaviour to before P19).
+            self._cv_builder = CVBuilder(db=self.db, llm=llm_provider.from_env())
         return self._cv_builder
 
     @property
     def advisor(self):
         if self._advisor is None:
             from src.agent import AdvisorAgent
-            self._advisor = AdvisorAgent(db=self.db)
+            self._advisor = AdvisorAgent(db=self.db, llm=llm_provider.from_env())
         return self._advisor
+
+    @staticmethod
+    def llm_status():
+        """P19: UI-safe provider status (never includes the API key)."""
+        return llm_provider.status()
 
     @staticmethod
     def _wrap(fn, *args, **kwargs):

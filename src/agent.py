@@ -10,8 +10,10 @@ Project rules enforced by this module:
     can never invent levels, scores, question keys or plan order.
   * LLM-generated artifacts are persisted with validation_status='draft' until
     human review (project rule); deterministic template artifacts are 'final'.
-  * LLM access is OPTIONAL (provider choice = assumption A5, undecided): with
-    no provider the agent is fully functional using deterministic templates.
+  * LLM access is OPTIONAL (P19 resolved A5): the default provider is
+    src.llm_provider.OpenAICompatProvider — one OpenAI-compatible HTTP
+    client (stdlib urllib, no SDK) configured via SCA_LLM_* env vars; with
+    no key the agent is fully functional using deterministic templates.
     A provider only needs `.complete(system, user) -> str` and a `.name`
     attribute — plain Python, no LangChain/CrewAI.
 

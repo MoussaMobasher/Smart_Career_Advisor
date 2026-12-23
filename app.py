@@ -18,8 +18,8 @@ _WATCHED = sorted(_ROOT.glob("src/*.py")) + [_ROOT / "config.py"]
 _RELOAD_ORDER = ["config", "src.utils", "src.translations", "src.security",
                  "src.data_processing", "src.migrations", "src.database", "src.analysis",
                  "src.recommender", "src.career", "src.job_integration",
-                 "src.scoring", "src.cv_builder", "src.services", "src.seed",
-                 "src.review", "src.sandbox", "src.assessment", "src.agent"]
+                 "src.scoring", "src.llm_provider", "src.cv_builder", "src.services",
+                 "src.seed", "src.review", "src.sandbox", "src.assessment", "src.agent"]
 
 
 def _code_version():
@@ -41,6 +41,7 @@ _reload_backend(_code_version())
 from src import analysis
 from src.services import CareerService, ServiceError
 from src.assessment import GRADABLE_TYPES
+from src.llm_provider import status as llm_status   # P19: provider status
 from src.recommender import ModelNotReady
 from src.security import verify_password
 from src.translations import MAJORS, interest_label, t
@@ -1105,6 +1106,13 @@ elif page == "advisor":
         st.button(tr("step_profile"), on_click=go_to, args=("register",),
                   key="advisor_go_register", type="primary")
     else:
+        # P19: honest provider status — configured (AI wording, draft) or
+        # not (deterministic templates, final). Never shows the API key.
+        _llm = llm_status()
+        if _llm["configured"]:
+            st.caption(tr("advisor_llm_on").format(provider=_llm["provider"]))
+        else:
+            st.caption(tr("advisor_llm_off"))
         for kind, label_key in (("coach_summary", "advisor_coach"),
                                 ("study_plan", "advisor_plan")):
             with st.container(key=f"advisor_block_{kind}"):
