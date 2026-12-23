@@ -17,6 +17,7 @@ from src.scoring import get_profile  # noqa: E402
 from src.security import hash_password, verify_password  # noqa: E402
 from src.recommender import ModelNotReady, Recommender, load_bundle  # noqa: E402
 from src import llm_provider  # noqa: E402  # P19: configured LLM or None
+from src import esco  # noqa: E402  # P20: read-only ESCO cross-reference
 
 EMAIL_RE = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 EDU_RE = re.compile(r"(?:\.edu(?:\.[a-z]{2,})?|\.ac\.[a-z]{2,})$")
@@ -193,6 +194,10 @@ class CareerService:
             "essential_skills": intel.essential_skills(code),
             "technology_gap": gap,
             "onet_files_available": intel.available,
+            # P20: ESCO v1.2.1 cross-reference — None unless ESCO files are
+            # present AND the title matches an ESCO occupation literally
+            # (exact-name rule). Absence renders as "no block", never a guess.
+            "esco": esco.cross_reference(job_title),
         }
 
     # ---------------------------------------------------- P11 UI facade

@@ -310,6 +310,9 @@ TEXTS = {
         "occ_demanded": "Demanded tools", "occ_source": "source",
         "occ_no_mapping": "No O*NET mapping for this occupation yet.",
         "occ_hint": "Compared by exact name against O*NET's own hot / in-demand flags.",
+        "occ_esco_title": "ESCO cross-reference",
+        "occ_esco_skills": "ESCO essential skills",
+        "occ_esco_source": "{source} · {license} · exact-name match only",
         "occ_assessed": "measured", "occ_declared": "self-reported",
         # ---- P12: advisor page + CV PDF export ----
         "p_advisor": "AI advisor",
@@ -670,6 +673,9 @@ TEXTS = {
         "occ_demanded": "الأدوات المطلوبة", "occ_source": "المصدر",
         "occ_no_mapping": "لا يوجد ربط O*NET لهذه المهنة بعد.",
         "occ_hint": "المقارنة بالاسم الحرفي مع أعلام O*NET (الأكثر رواجًا/طلبًا).",
+        "occ_esco_title": "مرجع ESCO",
+        "occ_esco_skills": "المهارات الأساسية في ESCO",
+        "occ_esco_source": "{source} · {license} · مطابقة حرفية فقط",
         "occ_assessed": "مُقاس", "occ_declared": "تقرير ذاتي",
         # ---- P12: صفحة المستشار + تصدير PDF للسيرة ----
         "p_advisor": "المستشار الذكي",

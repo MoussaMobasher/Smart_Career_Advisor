@@ -18,8 +18,9 @@ _WATCHED = sorted(_ROOT.glob("src/*.py")) + [_ROOT / "config.py"]
 _RELOAD_ORDER = ["config", "src.utils", "src.translations", "src.security",
                  "src.data_processing", "src.migrations", "src.database", "src.analysis",
                  "src.recommender", "src.career", "src.job_integration",
-                 "src.scoring", "src.llm_provider", "src.cv_builder", "src.services",
-                 "src.seed", "src.review", "src.sandbox", "src.assessment", "src.agent"]
+                 "src.scoring", "src.llm_provider", "src.esco", "src.cv_builder",
+                 "src.services", "src.seed", "src.review", "src.sandbox",
+                 "src.assessment", "src.agent"]
 
 
 def _code_version():
@@ -1530,6 +1531,24 @@ elif page == "paths":
                 if missing:
                     with st.expander(f"{tr('occ_missing')} ({len(missing)})"):
                         st.caption(", ".join(missing))
+                # P20: ESCO cross-reference — rendered ONLY on a literal
+                # match (None otherwise) and always with attribution.
+                esco_ref = brief.get("esco")
+                if esco_ref:
+                    head = esco_ref["preferredLabel"]
+                    if esco_ref.get("isco_label"):
+                        head += (f" · ISCO {esco_ref['isco_group']} — "
+                                 f"{esco_ref['isco_label']}")
+                    st.markdown(f"**{tr('occ_esco_title')}** · {escape(head)}")
+                    if esco_ref["essential_skills"]:
+                        with st.expander(
+                                f"{tr('occ_esco_skills')} "
+                                f"({esco_ref['essential_count']})"):
+                            st.caption(", ".join(esco_ref["essential_skills"]))
+                    st.caption(tr("occ_esco_source").format(
+                        source=esco_ref["source"],
+                        license=esco_ref["license"],
+                        match=esco_ref["match"]))
                 st.caption(tr("occ_hint"))
 
 # ---------------------------------------------------------------------- plan
