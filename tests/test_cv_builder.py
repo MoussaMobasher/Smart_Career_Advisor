@@ -48,6 +48,15 @@ def _facts(**overrides):
     return build_cv_facts(**base)
 
 
+def setUpModule():
+    # Trusted reference solutions only: opt in to the local runner explicitly.
+    from unittest import mock
+    from src.sandbox import run_code
+    patcher = mock.patch("src.assessment.student_code_runner", return_value=run_code)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 # ------------------------------------------------------------------ pure
 class TestFacts(unittest.TestCase):
 

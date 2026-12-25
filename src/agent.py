@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config import DB_PATH  # noqa: E402
 from src.assessment import correct_answer_of  # noqa: E402
 from src.database import Database  # noqa: E402
-from src.scoring import INSUFFICIENT, get_profile  # noqa: E402
+from src.scoring import FIRST_ATTEMPT_SQL, INSUFFICIENT, get_profile  # noqa: E402
 
 AGENT_RULE = "agent_rule_v1"
 
@@ -355,6 +355,7 @@ class AdvisorAgent:
                     "JOIN sub_skills ss ON ss.id = q.sub_skill_id "
                     "WHERE ts.student_id=? AND ts.skill_id=? "
                     "  AND sq.answered_at IS NOT NULL AND sq.is_correct=0 "
+                    f"  AND {FIRST_ATTEMPT_SQL} "
                     "ORDER BY sq.position", (student_id, skill["id"])):
                 wrong_by_sub.setdefault(r["sub_skill_key"], []).append(
                     r["question_key"])

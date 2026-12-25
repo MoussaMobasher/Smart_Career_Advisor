@@ -24,6 +24,15 @@ def _item(sub_id, correct, difficulty=1, key="X"):
             "is_correct": 1 if correct else 0, "asked_difficulty": difficulty}
 
 
+def setUpModule():
+    # Trusted reference solutions only: opt in to the local runner explicitly.
+    from unittest import mock
+    from src.sandbox import run_code
+    patcher = mock.patch("src.assessment.student_code_runner", return_value=run_code)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 class TestRuleV1Pure(unittest.TestCase):
     """The rule must be pure and its boundaries explicit."""
 
@@ -169,9 +178,9 @@ class TestProfileIntegration(unittest.TestCase):
         after = self.engine.get_profile(self.student_id, "SK-PYTHON")
         py01_after = next(p for p in after["sub_skills"]
                           if p["sub_skill_key"] == "PY-01")
-        # accumulated: 6 items, 4 correct -> 0.6667 (evidence really merged)
-        self.assertEqual(py01_after["score"], 0.6667)
-        self.assertEqual(py01_after["level_label"], "developing")
+        # the same items again: only the first answer to each one counts
+        self.assertEqual(py01_after["score"], 1.0)
+        self.assertEqual(py01_after["level_label"], py01_before["level_label"])
 
     def test_rescore_standalone_matches_completed_session(self):
         sid = self._play(3, correct_answer_for)

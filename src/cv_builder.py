@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config import DB_PATH  # noqa: E402
 from src.career import ASSESSMENT_SKILLS, LEVEL_TO_SCALE, CareerIntelligence  # noqa: E402
 from src.database import Database  # noqa: E402
-from src.scoring import RULE_VERSION, get_profile  # noqa: E402
+from src.scoring import FIRST_ATTEMPT_SQL, RULE_VERSION, get_profile  # noqa: E402
 
 CV_RULE = "cv_rule_v1"
 LANGUAGES = ("en", "ar")
@@ -258,7 +258,8 @@ class CVBuilder:
                 "FROM session_questions sq "
                 "JOIN test_sessions ts ON ts.id = sq.session_id "
                 "WHERE ts.student_id=? AND ts.skill_id=? "
-                "  AND sq.answered_at IS NOT NULL",
+                "  AND sq.answered_at IS NOT NULL "
+                f"  AND {FIRST_ATTEMPT_SQL}",
                 (student["id"], skill["id"],
                  student["id"], skill["id"])).fetchone()
             evidence = {"sessions_completed": row["sessions"],

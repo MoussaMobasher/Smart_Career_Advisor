@@ -13,8 +13,9 @@ from src.career import (CareerIntelligence,  # noqa: E402
                         assessed_skill_levels, merge_skill_sources)
 from src.job_integration import (OccupationIntel, build_skill_gap,  # noqa: E402
                                  build_skill_index)
-from src.scoring import get_profile  # noqa: E402
+from src.scoring import FIRST_ATTEMPT_SQL, get_profile  # noqa: E402
 from src.security import hash_password, verify_password  # noqa: E402
+from src.login_guard import LoginGuard  # noqa: E402
 from src.recommender import ModelNotReady, Recommender, load_bundle  # noqa: E402
 from src import llm_provider  # noqa: E402  # P19: configured LLM or None
 from src import esco  # noqa: E402  # P20: read-only ESCO cross-reference
@@ -111,12 +112,26 @@ class CareerService:
         """Sign in with email + password. The error is the same for a wrong
         email and a wrong password (so emails cannot be probed)."""
         email = (email or "").strip().lower()
+        guard, key = LoginGuard(self.db), "student:" + email[:254]
+        if not guard.acquire(key):
+            raise ServiceError("login_locked")
         stored = self.db.get_password_hash(email)
         if stored is None and self.db.get_student_by_email(email):
             raise ServiceError("account_no_password")      # old account from before passwords
         if not stored or not verify_password(password or "", stored):
             raise ServiceError("login_failed")
+        guard.reset(key)
         return self.db.get_student_by_email(email)
+
+    def admin_login(self, password, password_hash):
+        """True/False for the password check; ServiceError while locked."""
+        guard = LoginGuard(self.db)
+        if not guard.acquire("admin"):
+            raise ServiceError("login_locked")
+        ok = verify_password(password or "", password_hash)
+        if ok:
+            guard.reset("admin")
+        return ok
 
     def get_student(self, student_id):
         s = self.db.get_student(student_id)
@@ -246,18 +261,26 @@ class CareerService:
         self.get_student(student_id)
         return self._wrap(self.assessment.start_session, student_id, mode=mode)
 
-    def next_question(self, session_id):
-        return self._wrap(self.assessment.get_next_question, session_id)
+    # The signed-in student id is required: a session id alone grants nothing.
+    def next_question(self, student_id, session_id):
+        self.get_student(student_id)
+        return self._wrap(self.assessment.get_next_question, session_id,
+                          student_id=student_id)
 
-    def answer_question(self, session_id, question_id, answer_text):
+    def answer_question(self, student_id, session_id, question_id, answer_text):
+        self.get_student(student_id)
         return self._wrap(self.assessment.submit_answer, session_id,
-                          question_id, answer_text)
+                          question_id, answer_text, student_id=student_id)
 
-    def finish_test(self, session_id):
-        return self._wrap(self.assessment.complete_session, session_id)
+    def finish_test(self, student_id, session_id):
+        self.get_student(student_id)
+        return self._wrap(self.assessment.complete_session, session_id,
+                          student_id=student_id)
 
-    def test_report(self, session_id):
-        return self._wrap(self.assessment.get_report, session_id)
+    def test_report(self, student_id, session_id):
+        self.get_student(student_id)
+        return self._wrap(self.assessment.get_report, session_id,
+                          student_id=student_id)
 
     def list_tests(self, student_id):
         self.get_student(student_id)
@@ -293,7 +316,8 @@ class CareerService:
                     "FROM session_questions sq "
                     "JOIN test_sessions ts ON ts.id = sq.session_id "
                     "WHERE ts.student_id=? AND ts.skill_id=? "
-                    "  AND sq.answered_at IS NOT NULL",
+                    "  AND sq.answered_at IS NOT NULL "
+                    f"  AND {FIRST_ATTEMPT_SQL}",
                     (student_id, skill["id"],
                      student_id, skill["id"])).fetchone()
                 counters = {"sessions_completed": row["sessions"],

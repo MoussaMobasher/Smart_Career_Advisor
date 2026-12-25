@@ -22,6 +22,15 @@ from tests.test_assessment import (N_QUESTIONS, correct_answer_for,  # noqa: E40
 from tests.test_career import fake_bundle  # noqa: E402
 
 
+def setUpModule():
+    # Trusted reference solutions only: opt in to the local runner explicitly.
+    from unittest import mock
+    from src.sandbox import run_code
+    patcher = mock.patch("src.assessment.student_code_runner", return_value=run_code)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 class FacadeBase(unittest.TestCase):
 
     def setUp(self):
@@ -43,10 +52,10 @@ class FacadeBase(unittest.TestCase):
     def _play(self, answer_fn=correct_answer_for, n=N_QUESTIONS):
         session_id = self.svc.start_test(self.student_id)["session_id"]
         for _ in range(n):
-            q = self.svc.next_question(session_id)
+            q = self.svc.next_question(self.student_id, session_id)
             if q is None:
                 break
-            self.svc.answer_question(session_id, q["question_id"],
+            self.svc.answer_question(self.student_id, session_id, q["question_id"],
                                      answer_fn(q))
         return session_id
 
@@ -58,20 +67,20 @@ class TestTestingFacade(FacadeBase):
         self.assertFalse(session_id["resumed"])
         self.assertEqual(session_id["pool_size"], N_QUESTIONS)
 
-        q = self.svc.next_question(session_id["session_id"])
+        q = self.svc.next_question(self.student_id, session_id["session_id"])
         self.assertEqual(q["position"], 1)
         self.assertIn("options", q["payload"])       # sanitized public view
 
-        res = self.svc.answer_question(session_id["session_id"],
+        res = self.svc.answer_question(self.student_id, session_id["session_id"],
                                        q["question_id"],
                                        correct_answer_for(q))
         self.assertTrue(res["is_correct"])
 
-        done = self.svc.finish_test(session_id["session_id"])
+        done = self.svc.finish_test(self.student_id, session_id["session_id"])
         self.assertEqual(done["status"], "completed")
         self.assertEqual(done["answered"], 1)
 
-        report = self.svc.test_report(session_id["session_id"])
+        report = self.svc.test_report(self.student_id, session_id["session_id"])
         self.assertEqual(report["status"], "completed")
         sessions = self.svc.list_tests(self.student_id)
         self.assertEqual(len(sessions), 1)
@@ -80,10 +89,10 @@ class TestTestingFacade(FacadeBase):
     def test_wrong_answer_counts_and_profile_updates(self):
         session_id = self.svc.start_test(self.student_id)["session_id"]
         for i in range(6):
-            q = self.svc.next_question(session_id)
+            q = self.svc.next_question(self.student_id, session_id)
             fn = correct_answer_for if i % 2 == 0 else wrong_answer_for
-            self.svc.answer_question(session_id, q["question_id"], fn(q))
-        report = self.svc.finish_test(session_id)
+            self.svc.answer_question(self.student_id, session_id, q["question_id"], fn(q))
+        report = self.svc.finish_test(self.student_id, session_id)
         self.assertEqual(report["answered"], 6)
         self.assertEqual(report["correct"], 3)
         prof = self.svc.skill_profile(self.student_id)
@@ -94,14 +103,14 @@ class TestTestingFacade(FacadeBase):
             self.svc.start_test(999999)
         session_id = self.svc.start_test(self.student_id)["session_id"]
         with self.assertRaises(ServiceError):            # answer before ask
-            self.svc.answer_question(session_id, 424242, "x")
+            self.svc.answer_question(self.student_id, session_id, 424242, "x")
         with self.assertRaises(ServiceError):            # unknown session
-            self.svc.next_question(999999)
+            self.svc.next_question(self.student_id, 999999)
 
     def test_resume_returns_same_session(self):
         first = self.svc.start_test(self.student_id)["session_id"]
-        q = self.svc.next_question(first)
-        self.svc.answer_question(first, q["question_id"], correct_answer_for(q))
+        q = self.svc.next_question(self.student_id, first)
+        self.svc.answer_question(self.student_id, first, q["question_id"], correct_answer_for(q))
         again = self.svc.start_test(self.student_id)
         self.assertTrue(again["resumed"])
         self.assertEqual(again["session_id"], first)
@@ -128,7 +137,7 @@ class TestSkillProfileFacade(FacadeBase):
 
     def test_evidence_counters_match_db_after_session(self):
         session_id = self._play(n=8)
-        self.svc.finish_test(session_id)
+        self.svc.finish_test(self.student_id, session_id)
         prof = self.svc.skill_profile(self.student_id)
         ev = prof["evidence"]
         self.assertEqual(ev["sessions_completed"], 1)

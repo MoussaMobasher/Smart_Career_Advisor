@@ -45,8 +45,11 @@ def applied_versions(conn):
 
 def migrate(path=DB_PATH):
     """Apply pending migrations. Returns the list of versions applied (may be empty)."""
+    from src.database import SCHEMA   # lazy: database.py imports this module
     conn = sqlite3.connect(path)
     try:
+        # migration 001 indexes the legacy tables, so they must exist first
+        conn.executescript(SCHEMA)
         done = applied_versions(conn)
         newly = []
         for version, file_path in available_migrations():

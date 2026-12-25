@@ -41,6 +41,15 @@ def wrong_answer_for(q):
     return "WRONG-ANSWER"
 
 
+def setUpModule():
+    # Trusted reference solutions only: opt in to the local runner explicitly.
+    from unittest import mock
+    from src.sandbox import run_code
+    patcher = mock.patch("src.assessment.student_code_runner", return_value=run_code)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 class TestPureGraders(unittest.TestCase):
     """Deterministic graders are pure functions - test them directly."""
 
@@ -135,6 +144,8 @@ class _AssessmentBase(unittest.TestCase):
                 break
             if q["question_type"] == qtype:
                 return q
+            # an unanswered question stays pending: answer it to move on
+            self.svc.submit_answer(sid, q["question_id"], "skip")
         return None
 
 
@@ -205,13 +216,16 @@ class TestAssessmentService(_AssessmentBase):
             self.assertNotIn("expected_output", q["payload"])
             self.assertNotIn("explanation", q)
             self.assertIn("en", q["stem"])
+            self.svc.submit_answer(sid, q["question_id"], "skip")
         self.assertEqual(len(seen_keys), len(set(seen_keys)))
 
     def test_pool_exhaustion_returns_none(self):
         res = self.svc.start_session(self.student_id)
         sid = res["session_id"]
         for _ in range(N_QUESTIONS):
-            self.assertIsNotNone(self.svc.get_next_question(sid))
+            q = self.svc.get_next_question(sid)
+            self.assertIsNotNone(q)
+            self.svc.submit_answer(sid, q["question_id"], "skip")
         self.assertIsNone(self.svc.get_next_question(sid))
 
     def test_asking_after_completion_raises(self):
@@ -257,8 +271,7 @@ class TestAssessmentService(_AssessmentBase):
 
     def test_code_output_answer_graded_whitespace(self):
         sid = self.svc.start_session(self.student_id)["session_id"]
-        q = next(q for _ in range(N_QUESTIONS)
-                 if (q := self._ask(sid)) and q["question_type"] == "code_output")
+        q = self._ask_until(sid, "code_output")
         expected = SEED_QUESTIONS[q["question_key"]]["payload"]["expected_output"]
         res = self.svc.submit_answer(sid, q["question_id"], f"  {expected}\n")
         self.assertTrue(res["is_correct"])

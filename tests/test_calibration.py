@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -348,7 +349,20 @@ class TestCLI(unittest.TestCase):
         self.assertIn(result["fit"]["status"],
                       ("insufficient_data", "insufficient_variation",
                        "no_proposal_overlap", "proposal"))
-        self.assertEqual(len(result["oc"]), 4)      # p grid .50/.70/.85/.95
+
+    def test_main_reports_oc_rows_for_a_filled_bank(self):
+        mix = {1: 2, 2: 2, 3: 2, 4: 2}
+        with mock.patch("src.calibration.difficulty_mix", return_value=mix), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(len(main()["oc"]), 4)  # p grid .50/.70/.85/.95
+
+    def test_main_survives_an_empty_bank(self):
+        buf = io.StringIO()
+        with mock.patch("src.calibration.difficulty_mix",
+                        return_value={1: 0, 2: 0, 3: 0, 4: 0}), \
+                contextlib.redirect_stdout(buf):
+            self.assertEqual(main()["oc"], [])
+        self.assertIn("skipped", buf.getvalue())
 
 
 if __name__ == "__main__":

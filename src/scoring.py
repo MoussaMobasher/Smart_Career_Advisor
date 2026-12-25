@@ -140,6 +140,18 @@ def compute_from_rows(rows, total_sub_skills):
 
 
 # ------------------------------------------------------------------ DB I/O
+# Only a student's FIRST answer to a question is proficiency evidence: the
+# answer is revealed after grading, so later attempts would inflate the score.
+# Expects the aliases `sq` (session_questions) and `ts` (test_sessions).
+# Later attempts stay stored for audit and in their own session report.
+FIRST_ATTEMPT_SQL = (
+    "NOT EXISTS (SELECT 1 FROM session_questions p "
+    "JOIN test_sessions pt ON pt.id = p.session_id "
+    "WHERE pt.student_id = ts.student_id AND p.question_id = sq.question_id "
+    "AND p.answered_at IS NOT NULL "
+    "AND (p.answered_at < sq.answered_at "
+    "OR (p.answered_at = sq.answered_at AND p.id < sq.id)))")
+
 def _upsert(conn, student_id, skill_id, sub_skill_id, sp):
     existing = conn.execute(
         "SELECT id FROM skill_proficiency WHERE student_id=? AND skill_id=? "
@@ -172,6 +184,7 @@ def update_proficiency(conn, student_id, skill_id):
         "JOIN sub_skills ss ON ss.id = q.sub_skill_id "
         "WHERE ts.student_id = ? AND ts.skill_id = ? "
         "  AND sq.answered_at IS NOT NULL "
+        f"  AND {FIRST_ATTEMPT_SQL} "
         "ORDER BY sq.position", (student_id, skill_id))]
     total_sub = conn.execute(
         "SELECT COUNT(*) FROM sub_skills WHERE skill_id=?",

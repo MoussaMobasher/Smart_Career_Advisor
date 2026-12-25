@@ -27,6 +27,15 @@ from tests.test_assessment import N_QUESTIONS, correct_answer_for  # noqa: E402
 import numpy as np
 
 
+def setUpModule():
+    # Trusted reference solutions only: opt in to the local runner explicitly.
+    from unittest import mock
+    from src.sandbox import run_code
+    patcher = mock.patch("src.assessment.student_code_runner", return_value=run_code)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 class FakePipeline:
     """Deterministic stand-in for the trained model (no sklearn in tests)."""
 

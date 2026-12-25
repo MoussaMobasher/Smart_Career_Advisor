@@ -190,6 +190,22 @@ def boundary_table():
     return rows
 
 
+def _open_if_ready(path):
+    """Connection to an existing assessment database, else None. A missing
+    file is not created (sqlite3.connect would create an empty one)."""
+    import sqlite3
+    if not Path(path).exists():
+        return None
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    present = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {"test_sessions", "session_questions", "skill_proficiency"} <= present:
+        conn.close()
+        return None
+    return conn
+
+
 def empirical_report(path=DB_PATH, min_sessions=DEFAULT_MIN_SESSIONS):
     """Read REAL completed sessions and summarise score-by-level.
 
@@ -198,9 +214,13 @@ def empirical_report(path=DB_PATH, min_sessions=DEFAULT_MIN_SESSIONS):
     (project rule: never fabricate data or research results).
     READ-ONLY: never writes to the DB.
     """
-    import sqlite3
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
+    conn = _open_if_ready(path)
+    if conn is None:
+        return {"completed_sessions": 0, "answered_items": 0, "scored_rows": 0,
+                "thresholds": {"method": RULE_VERSION},
+                "status": "insufficient_data",
+                "min_sessions_required": min_sessions,
+                "note": "no assessment database yet; no thresholds are proposed"}
     try:
         completed = conn.execute(
             "SELECT COUNT(*) AS c FROM test_sessions "
@@ -255,8 +275,13 @@ def empirical_report(path=DB_PATH, min_sessions=DEFAULT_MIN_SESSIONS):
 def difficulty_mix(path=DB_PATH, status="approved"):
     """Real item counts per difficulty for the SERVED pool (approved)."""
     import sqlite3
+    if not Path(path).exists():      # no database yet: empty bank
+        return {d: 0 for d in DIFFICULTIES}
     conn = sqlite3.connect(path)
     try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                            "AND name='questions'").fetchone():
+            return {d: 0 for d in DIFFICULTIES}
         rows = conn.execute(
             "SELECT difficulty, COUNT(*) AS c FROM questions "
             "WHERE validation_status=? GROUP BY difficulty",
@@ -391,9 +416,12 @@ def fit_thresholds(path=DB_PATH, min_rows=FIT_MIN_ROWS):
       3. adjacent level score groups must NOT overlap.
     Never writes; applying a proposal is a manual rule_v2 edit.
     """
-    import sqlite3
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
+    conn = _open_if_ready(path)
+    if conn is None:
+        return {"completed_sessions": 0, "rows": 0, "min_rows": min_rows,
+                "thresholds": {"method": RULE_VERSION},
+                "status": "insufficient_data",
+                "note": "no assessment database yet; no boundaries proposed"}
     try:
         completed = conn.execute(
             "SELECT COUNT(*) AS c FROM test_sessions "
@@ -473,8 +501,10 @@ def main(argv=None):
     print(f"  {emp.get('note', '')}")
     print("\n--- operating characteristics (THEORY: assumptions A1-A3, "
           "not measured data) ---")
+    oc = []
     try:
-        for row in rollup_oc(p_grid=[0.50, 0.70, 0.85, 0.95]):
+        oc = rollup_oc(p_grid=[0.50, 0.70, 0.85, 0.95])
+        for row in oc:
             probs = row["probs"]
             cells = " · ".join(f"{lvl} {probs[lvl]:.2f}"
                                for lvl in LEVEL_ORDER)
@@ -498,7 +528,7 @@ def main(argv=None):
     if fit.get("power_warning"):
         print(f"  {fit['power_warning']}")
     return {"violations": violations, "empirical": emp,
-            "oc": rollup_oc(p_grid=[0.50, 0.70, 0.85, 0.95]),
+            "oc": oc,
             "fit": fit}
 
 

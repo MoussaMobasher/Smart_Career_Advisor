@@ -27,11 +27,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config import DB_PATH  # noqa: E402
 from src.database import Database  # noqa: E402
 from src.question_i18n import served_translation  # noqa: E402
-from src.sandbox import run_code  # noqa: E402
+from src.sandbox import (SandboxUnavailable, run_code,  # noqa: E402
+                         student_code_runner)
 from src.scoring import update_proficiency  # noqa: E402
 
 GRADABLE_TYPES = ("mcq", "code_output", "coding", "debug",
                   "scenario", "practical")   # P17: rubric graders landed
+CODE_TYPES = ("coding", "debug", "practical")   # these execute student code
+_FROM_ENV = object()
+
+
+def _require_owner(sess, student_id):
+    """Same message as a missing session, so ids cannot be probed."""
+    if not sess or (student_id is not None and sess["student_id"] != student_id):
+        raise ValueError("unknown session")
 
 # --------------------------------------------- adaptive testing (P6)
 # Rule-based adaptivity (NOT IRT - stated honestly in the report): the target
@@ -136,7 +145,7 @@ def _trunc(text, limit=300):
     return s if len(s) <= limit else s[:limit] + "...[truncated]"
 
 
-def grade_coding(payload, code):
+def grade_coding(payload, code, runner=None):
     """Grade a coding/debug submission against its hidden test cases.
 
     Each case runs in a fresh sandbox process with its own stdin. After a
@@ -162,7 +171,7 @@ def grade_coding(payload, code):
                           "got": "", "detail": "skipped after timeout"})
             continue
 
-        res = run_code(code, stdin_data=t.get("stdin", ""),
+        res = (runner or run_code)(code, stdin_data=t.get("stdin", ""),
                        timeout_s=timeout_s, max_output_bytes=max_out)
         if res["status"] == "ok":
             ok = normalize_whitespace(res["stdout"]) == normalize_whitespace(expected)
@@ -252,7 +261,7 @@ def grade_scenario(payload, answer_text):
     }
 
 
-def grade_practical(payload, code):
+def grade_practical(payload, code, runner=None):
     """Hidden tests + static acceptance patterns against the source (P17).
 
     Payload: {"tests": [...], "required": [regex...],
@@ -267,7 +276,7 @@ def grade_practical(payload, code):
     """
     if not isinstance(code, str) or not code.strip():
         raise ValueError("empty submission")
-    base = grade_coding(payload, code)          # raises without tests
+    base = grade_coding(payload, code, runner)  # raises without tests
     checks, required_missing, forbidden_hit = [], [], []
     for kind, patterns in (("required", payload.get("required") or []),
                            ("forbidden", payload.get("forbidden") or [])):
@@ -304,18 +313,18 @@ def grade_practical(payload, code):
     }
 
 
-def grade_question(question_type, payload, answer_text):
+def grade_question(question_type, payload, answer_text, runner=None):
     """Deterministic grading dispatcher (all six types, P17)."""
     if question_type == "mcq":
         return grade_mcq(payload, answer_text)
     if question_type == "code_output":
         return grade_code_output(payload, answer_text)
     if question_type in ("coding", "debug"):
-        return grade_coding(payload, answer_text)
+        return grade_coding(payload, answer_text, runner)
     if question_type == "scenario":
         return grade_scenario(payload, answer_text)
     if question_type == "practical":
-        return grade_practical(payload, answer_text)
+        return grade_practical(payload, answer_text, runner)
     raise ValueError(
         f"question type {question_type!r} cannot be graded "
         f"(gradable now: {', '.join(GRADABLE_TYPES)})")
@@ -431,8 +440,13 @@ def _build_report(session_row, rows, status):
 class AssessmentService:
     """Session lifecycle: start -> ask (sequential) -> grade -> complete."""
 
-    def __init__(self, db_path=DB_PATH, db=None):
+    def __init__(self, db_path=DB_PATH, db=None, code_runner=_FROM_ENV):
+        """code_runner executes STUDENT code. Default: the Docker runner when
+        explicitly enabled and available, otherwise None, and code questions
+        are neither served nor graded. There is no local-process fallback."""
         self.db = db or Database(db_path)
+        self.code_runner = (student_code_runner() if code_runner is _FROM_ENV
+                            else code_runner)
 
     # ---------------------------------------------------------- start
     def start_session(self, student_id, skill_key="SK-PYTHON", mode="fixed"):
@@ -449,12 +463,13 @@ class AssessmentService:
             raise ValueError("unknown student")
 
         with self.db.conn() as c:
+            c.execute("BEGIN IMMEDIATE")     # no duplicate in_progress sessions
             skill = c.execute(
                 "SELECT fs.id FROM framework_skills fs WHERE fs.skill_key=? "
                 "ORDER BY fs.id DESC LIMIT 1", (skill_key,)).fetchone()
             if not skill:
                 raise ValueError(f"unknown skill {skill_key!r}")
-            pool = c.execute(self._pool_sql(), (skill["id"],)).fetchall()
+            pool = c.execute(self._pool_sql(bool(self.code_runner)), (skill["id"],)).fetchall()
             if not pool:
                 raise ValueError(
                     f"no approved questions for skill {skill_key!r} "
@@ -482,11 +497,12 @@ class AssessmentService:
         return row["framework_id"] if row else None
 
     @staticmethod
-    def _pool_sql():
+    def _pool_sql(with_code=True):
         # P5 widened from ('mcq','code_output') to include the sandbox-graded
         # types; P17 added practical/scenario now that their rubric graders
         # exist. The type list comes from GRADABLE_TYPES (single source).
-        types = ", ".join(f"'{t}'" for t in GRADABLE_TYPES)
+        types = ", ".join(f"'{t}'" for t in GRADABLE_TYPES
+                          if with_code or t not in CODE_TYPES)
         return (
             "SELECT q.id AS question_id, q.question_key, q.question_type, q.difficulty, "
             "       q.stem, q.payload, ss.sub_skill_key "
@@ -498,23 +514,29 @@ class AssessmentService:
             "ORDER BY q.difficulty, q.question_key")
 
     # ------------------------------------------------------------ ask
-    def get_next_question(self, session_id):
-        """Deliver the next un-asked question (sanitized), or None if the
-        pool for this session is exhausted."""
+    def get_next_question(self, session_id, student_id=None):
+        """Deliver the pending (asked, unanswered) question first, else the
+        next un-asked one (sanitized), or None if the pool is exhausted."""
         with self.db.conn() as c:
+            c.execute("BEGIN IMMEDIATE")     # two tabs must not both insert
             sess = c.execute("SELECT * FROM test_sessions WHERE id=?",
                              (session_id,)).fetchone()
-            if not sess:
-                raise ValueError("unknown session")
+            _require_owner(sess, student_id)
             if sess["status"] != "in_progress":
                 raise ValueError(f"session is {sess['status']}, not in_progress")
 
             asked_rows = [dict(r) for r in c.execute(
-                "SELECT question_id, is_correct, answered_at "
+                "SELECT question_id, is_correct, answered_at, position, "
+                "       asked_difficulty "
                 "FROM session_questions WHERE session_id=? ORDER BY position",
                 (session_id,))]
             asked_ids = {r["question_id"] for r in asked_rows}
-            pool = c.execute(self._pool_sql(), (sess["skill_id"],)).fetchall()
+            pool = c.execute(self._pool_sql(bool(self.code_runner)), (sess["skill_id"],)).fetchall()
+            by_id = {q["question_id"]: q for q in pool}
+            for r in asked_rows:
+                if not r["answered_at"] and r["question_id"] in by_id:
+                    return self._deliver(c, by_id[r["question_id"]], session_id,
+                                         r["position"], r["asked_difficulty"])
             unasked = [q for q in pool if q["question_id"] not in asked_ids]
             if not unasked:
                 return None
@@ -538,16 +560,21 @@ class AssessmentService:
                 "INSERT INTO session_questions(session_id,question_id,position,"
                 "asked_difficulty) VALUES(?,?,?,?)",
                 (session_id, nxt["question_id"], position, nxt["difficulty"]))
-            nxt = dict(nxt)
-            nxt["session_id"] = session_id
-            nxt["position"] = position
-            nxt["asked_difficulty"] = nxt["difficulty"]
-            # P18: approved Arabic display text only (draft = not served)
-            translation = served_translation(c, nxt["question_id"])
-            return _public_question(nxt, translation=translation)
+            return self._deliver(c, nxt, session_id, position,
+                                 nxt["difficulty"])
+
+    @staticmethod
+    def _deliver(c, question, session_id, position, asked_difficulty):
+        out = dict(question)
+        out.update(session_id=session_id, position=position,
+                   asked_difficulty=asked_difficulty)
+        # P18: approved Arabic display text only (draft = not served)
+        translation = served_translation(c, out["question_id"])
+        return _public_question(out, translation=translation)
 
     # ----------------------------------------------------------- grade
-    def submit_answer(self, session_id, question_id, answer_text):
+    def submit_answer(self, session_id, question_id, answer_text,
+                      student_id=None):
         """Grade one asked question deterministically and store the evidence.
 
         Single attempt per question: re-submitting raises ValueError so the
@@ -559,8 +586,7 @@ class AssessmentService:
         with self.db.conn() as c:
             sess = c.execute("SELECT * FROM test_sessions WHERE id=?",
                              (session_id,)).fetchone()
-            if not sess:
-                raise ValueError("unknown session")
+            _require_owner(sess, student_id)
             if sess["status"] != "in_progress":
                 raise ValueError(f"session is {sess['status']}, not in_progress")
 
@@ -581,7 +607,23 @@ class AssessmentService:
             # runs the sandbox BEFORE any write statement (sqlite3 starts its
             # implicit transaction on DML only, so no lock is held while the
             # subprocess runs)
-            grade = grade_question(row["question_type"], payload, answer_text)
+            if row["question_type"] in CODE_TYPES and not self.code_runner:
+                raise SandboxUnavailable("code execution is disabled")
+            grade = grade_question(row["question_type"], payload, answer_text,
+                                   self.code_runner)
+
+            # Atomic claim BEFORE any other write: of two concurrent submits
+            # only one updates the row; the other stores nothing.
+            claimed = c.execute(
+                "UPDATE session_questions SET answered_at=CURRENT_TIMESTAMP, "
+                "is_correct=?, score=?, evidence=? "
+                "WHERE id=? AND answered_at IS NULL AND EXISTS ("
+                "SELECT 1 FROM test_sessions WHERE id=? AND status='in_progress')",
+                (1 if grade["is_correct"] else 0, grade["score"],
+                 json.dumps(grade["evidence"], ensure_ascii=False),
+                 row["id"], session_id)).rowcount
+            if claimed != 1:
+                raise ValueError("question already answered (single attempt)")
 
             if row["question_type"] in ("coding", "debug", "practical"):
                 ev = grade["evidence"]
@@ -598,12 +640,6 @@ class AssessmentService:
                          1 if case["passed"] else 0,
                          case["runtime_ms"], case["detail"]))
 
-            evidence_json = json.dumps(grade["evidence"], ensure_ascii=False)
-            c.execute(
-                "UPDATE session_questions SET answered_at=CURRENT_TIMESTAMP, "
-                "is_correct=?, score=?, evidence=? WHERE id=?",
-                (1 if grade["is_correct"] else 0, grade["score"],
-                 evidence_json, row["id"]))
             c.execute(
                 "INSERT INTO student_answers(session_question_id, answer_text) VALUES(?,?)",
                 (row["id"], answer_text))
@@ -657,16 +693,16 @@ class AssessmentService:
             }
 
     # -------------------------------------------------------- complete
-    def complete_session(self, session_id):
+    def complete_session(self, session_id, student_id=None):
         """Finish the session and persist the final report. Idempotent:
         completing an already-completed session returns the stored report."""
         with self.db.conn() as c:
+            c.execute("BEGIN IMMEDIATE")
             sess = c.execute(
                 "SELECT ts.*, fs.skill_key FROM test_sessions ts "
                 "LEFT JOIN framework_skills fs ON fs.id = ts.skill_id "
                 "WHERE ts.id=?", (session_id,)).fetchone()
-            if not sess:
-                raise ValueError("unknown session")
+            _require_owner(sess, student_id)
             if sess["status"] == "completed":
                 return json.loads(sess["final_report"])
             if sess["status"] != "in_progress":
@@ -688,15 +724,14 @@ class AssessmentService:
                 update_proficiency(c, sess["student_id"], sess["skill_id"])
             return report
 
-    def get_report(self, session_id):
+    def get_report(self, session_id, student_id=None):
         """Final report if completed, otherwise live progress (status=in_progress)."""
         with self.db.conn() as c:
             sess = c.execute(
                 "SELECT ts.*, fs.skill_key FROM test_sessions ts "
                 "LEFT JOIN framework_skills fs ON fs.id = ts.skill_id "
                 "WHERE ts.id=?", (session_id,)).fetchone()
-            if not sess:
-                raise ValueError("unknown session")
+            _require_owner(sess, student_id)
             if sess["status"] == "completed":
                 return json.loads(sess["final_report"])
             rows = c.execute(

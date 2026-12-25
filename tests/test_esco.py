@@ -312,7 +312,23 @@ class TestCli(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("ESCO v1.2.1", out)
         self.assertIn("CC BY 4.0", out)
-        self.assertIn("job titles matched:", out)
+
+    def test_report_without_data_files_says_so(self):
+        buf = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(esco, "ESCO_EXTRACTED", Path(tmp) / "missing"), \
+                contextlib.redirect_stdout(buf):
+            code = esco.main(["--report"])
+        self.assertEqual(code, 0)
+        self.assertIn("extracted files not found", buf.getvalue())
+        self.assertNotIn("job titles matched:", buf.getvalue())
+
+    @unittest.skipUnless(esco.status()["available"], "ESCO files not downloaded")
+    def test_report_with_data_files_counts_matches(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(esco.main(["--report"]), 0)
+        self.assertIn("job titles matched:", buf.getvalue())
 
     def test_unknown_flag_is_usage_error(self):
         buf = io.StringIO()

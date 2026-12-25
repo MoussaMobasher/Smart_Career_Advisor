@@ -18,7 +18,7 @@ _WATCHED = sorted(_ROOT.glob("src/*.py")) + [_ROOT / "config.py"]
 _RELOAD_ORDER = ["config", "src.utils", "src.translations", "src.security",
                  "src.data_processing", "src.migrations", "src.database", "src.analysis",
                  "src.recommender", "src.career", "src.job_integration",
-                 "src.scoring", "src.llm_provider", "src.esco", "src.cv_builder",
+                 "src.login_guard", "src.scoring", "src.llm_provider", "src.esco", "src.cv_builder",
                  "src.services", "src.seed", "src.review", "src.sandbox",
                  "src.assessment", "src.agent"]
 
@@ -44,7 +44,6 @@ from src.services import CareerService, ServiceError
 from src.assessment import GRADABLE_TYPES
 from src.llm_provider import status as llm_status   # P19: provider status
 from src.recommender import ModelNotReady
-from src.security import verify_password
 from src.translations import MAJORS, interest_label, t
 
 st.set_page_config(page_title="Smart Career Advisor", page_icon="🎯", layout="wide",
@@ -103,7 +102,7 @@ def admin_hash():
 def clear_student_widgets():
     for key in list(st.session_state):
         if key.startswith(("skills_", "lvl_", "interest_", "journey_", "learned_", "plan_",
-                           "save_", "run_", "download_", "path_", "self_delete_")):
+                           "save_", "run_", "download_", "path_", "self_delete_", "assess_")):
             del st.session_state[key]
 
 
@@ -266,7 +265,7 @@ def show_error(e):
     keys = ("name_required", "name_invalid", "email_invalid", "email_domain",
             "no_skills", "no_interests", "need_skills", "password_short",
             "email_exists", "login_failed", "account_no_password", "unknown_skill",
-            "password_mismatch")
+            "password_mismatch", "login_locked")
     st.error(tr(msg) if msg in keys else msg)
 
 
@@ -884,6 +883,11 @@ elif page == "assess":
         st.button(tr("step_profile"), on_click=go_to, args=("register",),
                   key="assess_go_register", type="primary")
     else:
+        # quiz state belongs to one student: drop it when the account changes
+        if st.session_state.get("assess_owner") != sid:
+            for k in [k for k in st.session_state if k.startswith("assess_")]:
+                del st.session_state[k]
+            st.session_state["assess_owner"] = sid
         st.session_state.setdefault("assess_step", "intro")
         st.session_state.setdefault("assess_session_id", None)
         st.session_state.setdefault("assess_pool", None)
@@ -927,13 +931,13 @@ elif page == "assess":
             q = st.session_state.assess_q
             if q is None:                       # fetch EXACTLY once per question
                 try:
-                    q = svc.next_question(session_id)
+                    q = svc.next_question(sid, session_id)
                 except ServiceError as e:
                     show_error(e)
                     q = None
                 if q is None:                   # pool exhausted -> finish
                     try:
-                        svc.finish_test(session_id)
+                        svc.finish_test(sid, session_id)
                     except ServiceError as e:
                         show_error(e)
                     st.session_state.assess_step = "done"
@@ -1011,7 +1015,7 @@ elif page == "assess":
                         st.warning(tr("assess_single_attempt"))
                     else:
                         try:
-                            fb = svc.answer_question(session_id,
+                            fb = svc.answer_question(sid, session_id,
                                                      q["question_id"], text)
                             st.session_state.assess_fb = fb
                             for k in (f"assess_mcq_{q['question_id']}",
@@ -1049,7 +1053,7 @@ elif page == "assess":
                     st.rerun()
 
         elif step == "done":
-            report = svc.test_report(st.session_state.assess_session_id)
+            report = svc.test_report(sid, st.session_state.assess_session_id)
             st.success(tr("assess_done_title"))
             accuracy = report.get("accuracy")
             accuracy_pct = f"{accuracy * 100:.0f}%" if isinstance(
@@ -1794,11 +1798,14 @@ elif page == "admin":
             pwd = st.text_input(tr("admin_password"), type="password", key="admin_password_input",
                                 placeholder=tr("input_placeholder"))
             if st.button(tr("login"), key="admin_login"):
-                if verify_password(pwd, configured_hash):
-                    st.session_state.is_admin = True
-                    st.rerun()
-                else:
-                    st.error(tr("wrong_password"))
+                try:
+                    if svc.admin_login(pwd, configured_hash):
+                        st.session_state.is_admin = True
+                        st.rerun()
+                    else:
+                        st.error(tr("wrong_password"))
+                except ServiceError as e:
+                    show_error(e)
     else:
         if st.button(tr("logout")):
             st.session_state.is_admin = False

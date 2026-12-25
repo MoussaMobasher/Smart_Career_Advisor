@@ -39,6 +39,15 @@ SCENARIO_KEY = "PY-01-q-9010"
 PRACTICAL_KEY = "PY-01-q-9011"
 
 
+def setUpModule():
+    # Trusted reference solutions only: opt in to the local runner explicitly.
+    from unittest import mock
+    from src.sandbox import run_code
+    patcher = mock.patch("src.assessment.student_code_runner", return_value=run_code)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 # ------------------------------------------------------- scenario grader
 class TestGradeScenario(unittest.TestCase):
 

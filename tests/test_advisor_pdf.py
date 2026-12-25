@@ -38,12 +38,12 @@ class AdvisorBase(unittest.TestCase):
     def _play(self, n=10, answer_fn=correct_answer_for):
         session_id = self.svc.start_test(self.student_id)["session_id"]
         for _ in range(n):
-            q = self.svc.next_question(session_id)
+            q = self.svc.next_question(self.student_id, session_id)
             if q is None:
                 break
-            self.svc.answer_question(session_id, q["question_id"],
+            self.svc.answer_question(self.student_id, session_id, q["question_id"],
                                      answer_fn(q))
-        self.svc.finish_test(session_id)
+        self.svc.finish_test(self.student_id, session_id)
 
     def _snapshot(self):
         c = sqlite3.connect(self.path)
